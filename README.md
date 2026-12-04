@@ -382,7 +382,8 @@ roll back to an earlier release, and each download is checked against its publis
 Without the internet, **Install from file** there takes a companion's `.dsmod.zip` from the device, with the same checks. A
 game without a companion shows its live stats on the bottom screen, or its cover, or leaves the screen to Android
 (Settings, Screens, **Games without a companion**). Companion screens give haptic feedback when you
-tap them.
+tap them. A companion made for another screen shape keeps its shape, with bars at its sides; Settings, Screens, **Companion ratio**
+can stretch it over the whole second screen instead (a game's own Companion section can choose for that game), and taps follow the picture.
 
 The companions themselves are published in
 [eden-duo-companions](https://github.com/igawa6/eden-duo-companions), with screenshots and what each one shows.
