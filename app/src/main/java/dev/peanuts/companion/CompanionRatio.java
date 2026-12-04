@@ -21,7 +21,7 @@ public final class CompanionRatio {
     public static final int FIT = 0, STRETCH = 1, REARRANGE = 2;
 
     /** The ratio a player who never chose one gets */
-    public static final int DEFAULT = FIT;
+    public static final int DEFAULT = STRETCH;
 
     /** The stored values: the global setting is one of the ratios, a game's own choice is one of them or GLOBAL (follow the global setting) */
     public static final String FIT_VALUE = "fit", STRETCH_VALUE = "stretch", REARRANGE_VALUE = "rearrange", GLOBAL = "";
