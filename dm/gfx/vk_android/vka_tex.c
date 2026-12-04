@@ -5443,12 +5443,18 @@ void mtl_read_texels(const tex_t *t, unsigned level, unsigned layer0, const NVNc
                 done = 1;
             }
         } else if (mem) {   // block-linear: the whole level de-swizzled, then the region's rows copied
-            uint8_t *lin = malloc(lp * lr * lz); done = lin != NULL;
-            for (int z = 0; z < nz && lin; z++) {
+            // lp, x0, wb are bytes; lr, y0, hb rows of blocks; nzs, z0 slices (3D) or layers. A region that starts outside gives zeros; one that runs over an end is cut there, as the rows already were
+            int in = r->xoffset >= 0 && r->yoffset >= 0 && r->zoffset >= 0;
+            size_t nzs = is3d ? lz : t->L.layers ? t->L.layers : 1, z0 = in ? (is3d ? 0 : (size_t)layer0) + (size_t)r->zoffset : 0;
+            in = in && x0 < lp && y0 < lr && z0 < nzs;
+            size_t cw = in && x0 + wb > lp ? lp - x0 : wb; int zn = in && z0 + (size_t)nz > nzs ? (int)(nzs - z0) : nz;
+            if (!in || cw < wb || zn < nz || y0 + hb > lr) { static _Atomic int nr; if (atomic_fetch_add(&nr, 1) < 8) VLOG("%sReadTexels: region %d,%d,%d %dx%dx%d reaches outside level %u of the texture: %s", in ? "" : "[RED] ", r->xoffset, r->yoffset, r->zoffset, r->width, r->height, r->depth, level, in ? "cut at its end" : "zeros"); }
+            uint8_t *lin = in ? malloc(lp * lr * lz) : NULL; done = lin != NULL;
+            for (int z = 0; z < zn && lin; z++) {
                 unsigned layer = is3d ? 0 : layer0 + (unsigned)r->zoffset + (unsigned)z;
                 if ((is3d && z == 0) || !is3d) if (nvn_deswizzle(&t->d, level, layer, mem, lin, lp)) { done = 0; break; }
                 const uint8_t *src = lin + (is3d ? (size_t)(r->zoffset + z) * lp * lr : 0);
-                for (size_t y = 0; y < hb && y0 + y < lr; y++) memcpy(dst + z * img + y * row, src + (y0 + y) * lp + x0, wb);
+                for (size_t y = 0; y < hb && y0 + y < lr; y++) memcpy(dst + z * img + y * row, src + (y0 + y) * lp + x0, cw);
             }
             free(lin);
         }
