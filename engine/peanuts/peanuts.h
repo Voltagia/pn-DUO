@@ -24,6 +24,9 @@ __attribute__((visibility("default"))) void nxhost_peanuts_panel(int w, int h);
 // The page's window is shown (1) or went away (0): the runtime's "second screen present". Without this call the host goes by the window's polls (a page that has not
 // asked for its size or a frame for 1.5 s is not shown); with it, hiding is at once, and a finger still down on the page is released then, not left held.
 __attribute__((visibility("default"))) void nxhost_peanuts_present(int shown);
+// How the launcher draws the page on the screen it last told the size of (nxhost_peanuts_panel): 0 Fit, the page's own shape centred, 1 Stretch, the whole screen.
+// The runtime maps touches the same way. The launch environment's PN_COMPANION_RATIO gives the value before the page tells it; any thread
+__attribute__((visibility("default"))) void nxhost_peanuts_companion_ratio(int ratio);
 
 // Whether a companion is on second-screen duty for this run: 0 still deciding (no module loaded yet, or the runtime has not tried pn_rt_create), 1 a package
 // loaded (nxhost_peanuts_frame_size/frame now matter), 2 no companion package beside this title's pack, 3 a package was found but pn_rt_create refused it (see
