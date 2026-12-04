@@ -23,6 +23,8 @@ import dev.peanuts.build.Companions;
  */
 public final class CompanionSection {
     public static final String PREFS = "peanuts", KEY_SECOND_SCREEN = "second_screen_", PHYSICAL = "physical", OFF = "off";
+    /** The game's own Companion ratio (dev.peanuts.CompanionRatio's stored value), or CompanionRatio.GLOBAL (none: Settings › Screens › Companion ratio) */
+    public static final String KEY_RATIO = "companion_ratio_";
 
     private CompanionSection() {}
 
@@ -78,6 +80,14 @@ public final class CompanionSection {
 
     public static void secondScreen(Context c, String titleId, String v) {
         prefs(c).edit().putString(KEY_SECOND_SCREEN + titleId, v).apply();
+    }
+
+    public static String companionRatio(Context c, String titleId) { return prefs(c).getString(KEY_RATIO + titleId, dev.peanuts.CompanionRatio.GLOBAL); }
+
+    /** The game's own Companion ratio: a CompanionRatio value, or CompanionRatio.GLOBAL to follow the global setting again */
+    public static void companionRatio(Context c, String titleId, String value) {
+        if (value == null || value.isEmpty()) prefs(c).edit().remove(KEY_RATIO + titleId).apply();
+        else prefs(c).edit().putString(KEY_RATIO + titleId, value).apply();
     }
 
     private static SharedPreferences prefs(Context c) { return c.getSharedPreferences(PREFS, Context.MODE_MULTI_PROCESS); }
@@ -186,6 +196,21 @@ public final class CompanionSection {
                         d.dismiss();
                         render();
                     }).setNegativeButton("Cancel", null).show()), SectionUi.lp(0, 0));
+            // Companion ratio for this game: only where there is a second screen of the device's own, the one place it applies (CompanionPresentation)
+            if (!ss.equals(OFF) && dev.peanuts.Companion.hasSecondDisplay(c)) {
+                String own = companionRatio(c, titleId);
+                int pick = dev.peanuts.CompanionRatio.parse(own) + 1;   // 0 Use global setting, 1 Fit, 2 Stretch
+                int global = dev.peanuts.CompanionRatio.resolve(dev.peanuts.PeanutsPrefs.companionRatio(c), dev.peanuts.CompanionRatio.GLOBAL);
+                String[] choices = {"Use global setting (" + dev.peanuts.CompanionRatio.label(global) + ")", dev.peanuts.CompanionRatio.label(dev.peanuts.CompanionRatio.FIT),
+                        dev.peanuts.CompanionRatio.label(dev.peanuts.CompanionRatio.STRETCH)};
+                body.addView(ui.setting("📐", "Companion ratio", pick == 0 ? "Global setting: " + dev.peanuts.CompanionRatio.label(global) : dev.peanuts.CompanionRatio.label(pick - 1),
+                        v -> new AlertDialog.Builder(c).setTitle("Companion ratio").setSingleChoiceItems(choices, pick, (d, w) -> {
+                            dev.peanuts.ui.Feel.picked(d);
+                            companionRatio(c, titleId, w == 0 ? dev.peanuts.CompanionRatio.GLOBAL : dev.peanuts.CompanionRatio.value(w - 1));
+                            d.dismiss();
+                            render();
+                        }).setNegativeButton("Cancel", null).show()), SectionUi.lp(0, 0));
+            }
         }
 
         void install(Companions.Item item) {
