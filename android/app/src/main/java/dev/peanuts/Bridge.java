@@ -22,6 +22,8 @@ public final class Bridge {
     public static native void present(boolean shown);
     /** The page view's size in pixels: the runtime's panel. Touches are in these pixels from then on (nxhost_peanuts_panel) */
     public static native void panel(int w, int h);
+    /** How the page is drawn on the screen it last told the size of: CompanionRatio.FIT or STRETCH. The runtime maps touches the same way (dm/peanuts/peanuts.c nxhost_peanuts_companion_ratio) */
+    public static native void companionRatio(int ratio);
     /** The device's battery for a companion that shows it (dm/peanuts/peanuts_services.c) */
     public static native void battery(int percent, boolean charging);
     /** 0 still deciding, 1 a companion package loaded, 2 none for this title, 3 found but refused (logcat "peanuts" says why). */

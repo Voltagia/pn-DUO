@@ -851,6 +851,15 @@ What you should see: the row reads **Off: the companion does not load**. It appl
 
 On a device without a second display the row starts at **Off: no second display found, the companion does not load**, and a new build does not install the companion unless you tick it. Pick **Physical display** to load it anyway, for a display you connect later.
 
+### The companion has bars at its sides. Can it fill the second screen?
+
+Yes. Most companions are made for the AYN Thor's almost square bottom screen (1240 x 1080). On a second screen of another shape, such as a 4:3 one, the companion keeps its shape and the rest is filled with its background.
+
+1. Open Settings › Screens › **Companion ratio**.
+2. Pick **Stretch to screen**. **Fit (keep shape)** brings back the bars.
+
+What you should see: the companion fills the whole second screen, also in a game that is already running once you are back in it, and a tap lands on what you tap. To choose for one game only, hold its cover, open the **Game** tab and tap **Companion ratio** in the **Companion** section; **Use global setting** follows Settings again. A companion beside the game, over it or on a TV always keeps its shape.
+
 ### What can I do on a companion's pages?
 
 It depends on the companion. In general:

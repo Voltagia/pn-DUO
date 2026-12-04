@@ -206,6 +206,11 @@ void pn_rt_set_panel(PnRt* rt, uint32_t w, uint32_t h);
 /// then selects no package, so no runtime starts and no load plan reaches the game. Process-wide.
 void pn_rt_set_companions_disabled(int disabled);
 
+/// How a page whose shape differs from the second screen's is drawn there, so touches map the way the page is shown: 0 Fit (the
+/// page's own shape, centred; the default), 1 Stretch (the whole screen). The frontend draws the page and tells the runtime which
+/// of the two it used, before the first frame and again whenever it changes. Any other value means Fit. Process-wide, any thread.
+void pn_rt_set_companion_ratio(int ratio);
+
 /// Whether the second screen shows the page (the runtime's "__aux_present"; 1 after pn_rt_create). Hidden, a tick skips the
 /// sampler and the page (only a module that asked to tick while hidden runs), controller focus ends, and every finger still
 /// down is released, as Eden does when its second surface goes away: a module never sees a pointer stuck down.

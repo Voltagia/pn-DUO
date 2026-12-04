@@ -65,6 +65,10 @@ final class CompanionPage {
     private Context getContext() { return context; }
     private Window getWindow() { return window; }
 
+    /** Whether this page is on the device's own second screen (CompanionPresentation), the one place Companion ratio applies; set before create() */
+    private boolean secondScreen;
+    void secondScreen(boolean on) { secondScreen = on; }
+
     /** The window's flags and the page's views; the caller makes the returned view its content */
     View create() {
         // NOT_FOCUSABLE as Eden Duo's AuxPresentation does: a focusable second window takes the input focus when touched, and the game on the main
@@ -84,7 +88,7 @@ final class CompanionPage {
         FrameLayout root = new FrameLayout(getContext());
         root.setBackgroundColor(Color.BLACK);
         if (beside) { surface = new PageSurface(getContext()); page = surface; }
-        else { image = new ImageView(getContext()); image.setScaleType(ImageView.ScaleType.FIT_CENTER); page = image; }
+        else { image = new ImageView(getContext()); ratio = readRatio(); image.setScaleType(scaleType(ratio)); page = image; }
         page.setVisibility(View.GONE);
         page.setOnTouchListener(this::onPageTouch);
         page.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { panelSet = false; tellPanel(); crtKey = null; });
@@ -109,6 +113,7 @@ final class CompanionPage {
     private boolean started;
 
     void start() {
+        ratioReadAt = 0;   // the setting may have changed while the page was away: read it at the first poll
         if (!started) { started = true; if (showing++ == 0) { try { Bridge.present(true); } catch (UnsatisfiedLinkError ignored) { } } }
         poll();
     }
@@ -127,7 +132,7 @@ final class CompanionPage {
     private void crt() {
         if (image == null || !CompanionCrt.supported()) return;
         int mode = dev.nxnative.android.CrtBridge.bottomMode(getContext(), Companion.runningTitleId());
-        String key = mode + " " + image.getWidth() + "x" + image.getHeight() + " " + pw + "x" + ph;
+        String key = mode + " " + image.getWidth() + "x" + image.getHeight() + " " + pw + "x" + ph + " " + ratio;
         if (key.equals(crtKey)) return;
         crtKey = key;
         CompanionCrt.apply(image, mode);
@@ -160,7 +165,7 @@ final class CompanionPage {
     }
 
     private void poll() {
-        tellPanel(); tellBattery();
+        followRatio(); tellPanel(); tellBattery();
         int w = Bridge.pageWidth(), h = Bridge.pageHeight();
         if (w > 0 && h > 0) {
             if (w != pw || h != ph) {
@@ -195,7 +200,35 @@ final class CompanionPage {
     private boolean panelSet;
     private void tellPanel() {
         if (panelSet || page.getWidth() <= 0 || page.getHeight() <= 0) return;
-        try { Bridge.panel(page.getWidth(), page.getHeight()); panelSet = true; } catch (UnsatisfiedLinkError ignored) { }
+        try { Bridge.panel(page.getWidth(), page.getHeight()); panelSet = true; } catch (UnsatisfiedLinkError ignored) { return; }
+        // The runtime maps this page's touches with the ratio it is drawn with; the page that told the panel last is the one touched
+        try { Bridge.companionRatio(ratio); } catch (UnsatisfiedLinkError ignored) { }
+    }
+
+    /** How this page is drawn now (CompanionRatio.FIT or STRETCH): Fit everywhere but on the device's own second screen */
+    private int ratio = CompanionRatio.FIT;
+    private long ratioReadAt;
+    private static final long RATIO_READ_MS = 1000;   // the setting is changed in the launcher's process: read again about once a second while the page shows
+
+    private int readRatio() {
+        if (!secondScreen) return CompanionRatio.FIT;
+        return CompanionRatio.forPage(Companion.ratio(getContext(), Companion.runningTitleId()), true);
+    }
+
+    private static ImageView.ScaleType scaleType(int ratio) { return ratio == CompanionRatio.STRETCH ? ImageView.ScaleType.FIT_XY : ImageView.ScaleType.FIT_CENTER; }
+
+    /** Companion ratio changed (Settings, or the game's own choice): the page is drawn the new way, the CRT filter follows the picture, and the runtime is told again */
+    private void followRatio() {
+        if (image == null || !secondScreen) return;
+        long now = android.os.SystemClock.uptimeMillis();
+        if (ratioReadAt != 0 && now - ratioReadAt < RATIO_READ_MS) return;
+        ratioReadAt = now;
+        int r = readRatio();
+        if (r == ratio) return;
+        ratio = r;
+        image.setScaleType(scaleType(r));
+        crtKey = null;
+        panelSet = false;
     }
 
     /** A touch on the page view, in the view's pixels: the runtime knows the view's size (tellPanel) and maps them to its page itself */
