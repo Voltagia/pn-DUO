@@ -1445,6 +1445,12 @@ A game that renders with Vulkan (a profile's `guest_vulkan` or `guest_spirv` row
 - **Cause:** the game indexes its per-frame arrays (command pools, command buffers) with the acquired image index and has as many entries as the `minImageCount` it asked for. The Switch gives exactly that many images; Android's swapchain adds the compositor's buffers (4 images for 3), so image 3 read past the arrays.
 - **Fix:** the swapchain is made again with a lower `minImageCount` until it has as many images as the game asked for (`guest swapchain: 3 images for minImageCount 2 (game asked 3)`).
 
+### At least four images on Android 15 and later (guest Vulkan)
+
+- **Symptom:** a crash after the first three presents on Android 15, 16 and 17 (Adreno 722, 750, 830 and 840, with Qualcomm's driver and with Turnip): `guest vkResetCommandPool: handle … is a command buffer: reset as one`, then `CRASH sig=11 addr=0x71 pc=main+0x4b41ac` on Hades' `RenderThread`.
+- **Cause:** the surface of Android 15 and later says at least 4 images (`guest surface caps: … images 4..64`; the AYN Thor's Android 13 says 3). The game then asks for 4 (`game asked 4`), but its per-frame arrays still have 3 entries, so image 3 reads past them. Android gives no fewer than 4, so the fix above cannot help.
+- **Fix:** the guest's images are the host's own, so the game is told a minimum of at most 3 (`guest surface caps for the guest: images from 3 (Android 4)`, then `game asked 3`). The Android swapchain keeps the surface's minimum (`guest swapchain: 4 Android images for the guest's 3 (the guest gets its own in turn)`); the guest gets its images in turn, and each present goes to the Android image its acquire took. Checked with Hades on a Samsung Galaxy S24 Ultra (Android 17, Adreno 750, Qualcomm's driver: 60 fps for five minutes), a Retroid Pocket Duo (Android 16, Adreno 722, Turnip: 60 fps, Home and back twice) and an AYN Odin 3 (Android 15, Adreno 830, Turnip: 59.8 fps for two minutes).
+
 ### SUBOPTIMAL presents (guest Vulkan)
 
 - **Symptom:** after a few frames the game tears its frame objects down and crashes in the driver; every `guest vkQueuePresentKHR` returned `1000001003`.
