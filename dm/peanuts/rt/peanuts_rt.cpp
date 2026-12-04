@@ -367,6 +367,14 @@ void pn_rt_set_companions_disabled(int disabled) {
     Core::Mods::SetCompanionsDisabledForLaunch(disabled != 0);
 }
 
+void pn_rt_set_companion_ratio(int ratio) {
+    // Eden Duo's Companion Ratio setting, which the frontend owns: the touch rect (CompanionTouchRect) reads it on every touch, so a
+    // change takes effect at the next one. A panel drawn inline is still Fit whatever this says (SecondScreenOptions::ActiveRatio).
+    using VideoCore::DSMod::CompanionRatio;
+    const auto value = ratio == 1 ? CompanionRatio::Stretch : CompanionRatio::Fit;
+    VideoCore::DSMod::SecondScreenOptions::companion_ratio.store(static_cast<u32>(value), std::memory_order_relaxed);
+}
+
 void pn_rt_set_present(PnRt* rt, int shown) {
     if (rt == nullptr) {
         return;

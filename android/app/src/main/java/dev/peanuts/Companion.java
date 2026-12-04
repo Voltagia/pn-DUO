@@ -639,10 +639,21 @@ public final class Companion {
         } catch (RuntimeException e) { return true; }
     }
 
-    /** The game's launch environment: PN_COMPANION=off when the title's Second screen is Off, so the host loads no companion at all (dm/peanuts/peanuts.c rt_start) */
+    /** The game's launch environment: PN_COMPANION=off when the title's Second screen is Off, so the host loads no companion at all (dm/peanuts/peanuts.c rt_start).
+     *  PN_COMPANION_RATIO=stretch when the game's Companion ratio is Stretch on a device with a second screen, so the runtime maps touches as the page is drawn there
+     *  from its first frame (the page tells it again when it shows: CompanionPage) */
     public static void env(android.content.Context c, String titleId, java.util.List<String> env) {
+        boolean ratioSet = false;
+        for (String s : env) if (s.startsWith("PN_COMPANION_RATIO=")) ratioSet = true;
+        if (!ratioSet && ratio(c, titleId) == CompanionRatio.STRETCH && hasSecondDisplay(c)) env.add("PN_COMPANION_RATIO=stretch");
         if (!CompanionSection.secondScreen(c, titleId).equals(CompanionSection.OFF)) return;
         for (String s : env) if (s.startsWith("PN_COMPANION=")) return;
         env.add("PN_COMPANION=off");
+    }
+
+    /** The game's Companion ratio setting (CompanionRatio.FIT or STRETCH): its own choice in its Companion section, else Settings › Screens › Companion ratio.
+     *  Read fresh from the file each time, since the launcher's process writes it while the game's process runs */
+    public static int ratio(android.content.Context c, String titleId) {
+        return CompanionRatio.resolve(PeanutsPrefs.companionRatio(c), titleId == null ? CompanionRatio.GLOBAL : CompanionSection.companionRatio(c, titleId));
     }
 }

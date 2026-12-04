@@ -18,6 +18,8 @@ void nxhost_peanuts_touch(int id, float x, float y, int down);
 void nxhost_peanuts_panel(int w, int h);
 #pragma weak nxhost_peanuts_present
 void nxhost_peanuts_present(int shown);
+#pragma weak nxhost_peanuts_companion_ratio
+void nxhost_peanuts_companion_ratio(int ratio);
 #pragma weak nxhost_peanuts_rt_state
 int nxhost_peanuts_rt_state(void);
 #pragma weak nxhost_peanuts_haptic
@@ -70,6 +72,12 @@ JNIEXPORT void JNICALL Java_dev_peanuts_Bridge_panel(JNIEnv *env, jclass cls, ji
 JNIEXPORT void JNICALL Java_dev_peanuts_Bridge_present(JNIEnv *env, jclass cls, jboolean shown) {
     (void)env; (void)cls;
     if (nxhost_peanuts_present) nxhost_peanuts_present(shown ? 1 : 0);
+}
+
+// How the page is drawn on the screen it last told the size of (CompanionPage): 0 Fit, 1 Stretch. The runtime maps touches the same way (peanuts.h)
+JNIEXPORT void JNICALL Java_dev_peanuts_Bridge_companionRatio(JNIEnv *env, jclass cls, jint ratio) {
+    (void)env; (void)cls;
+    if (nxhost_peanuts_companion_ratio) nxhost_peanuts_companion_ratio(ratio);
 }
 
 // 0 pending, 1 a companion package loaded (the page matters), 2 none for this title, 3 found but refused (see peanuts.h)
