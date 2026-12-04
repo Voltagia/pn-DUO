@@ -236,6 +236,22 @@ jobs:
           zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/work" > "$RUNNER_TEMP/logs/stage.log" 2>&1 || {
             { echo "## The packer's stage did not build for $TAG"; echo; echo "Nothing was published."; echo; echo '```'; tail -80 "$RUNNER_TEMP/logs/stage.log"; echo '```'; } > "$ISSUE"
             exit 1; }
+      # The release build needs each game's prewarm seed (build.gradle nxGenericProfiles): upstream captures them on a device and keeps them out of the
+      # repository, but ships them in its APK as assets/profiles/<title ID>.seed. They are taken from upstream's APK for this same tag; the build checks
+      # every one against peanuts/prewarm-sha256.tsv, so a seed that is missing or differs fails the build instead of reaching the device.
+      - name: Upstream's prewarm seeds
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d="$RUNNER_TEMP/upstream-apk"; seeds="$RUNNER_TEMP/seeds"
+          mkdir -p "$d" "$seeds"
+          gh release download "$TAG" --repo "$UPSTREAM" --pattern '*.apk' --dir "$d"
+          apk=$(ls "$d"/*.apk | head -1)
+          unzip -j -o -q "$apk" 'assets/profiles/*.seed' -d "$seeds" || {
+            printf '%s\n' "## No prewarm seeds in upstream's APK for $TAG" "" "Nothing was published. The release build needs them (build.gradle nxGenericProfiles), and upstream's APK no longer has assets/profiles/*.seed: see where they moved." > "$ISSUE"; exit 1; }
+          echo "$(ls "$seeds" | wc -l) seeds from $(basename "$apk")"
+          echo "PN_PREWARM_SEEDS=$seeds" >> "$GITHUB_ENV"
+          rm -rf "$d"
       - name: Release APK
         env:
           SIGN_STORE_B64: ${{ secrets.NX_SIGN_STORE_B64 }}
