@@ -186,7 +186,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'   # the Android build's own level (build.gradle), and the runner's default: upstream's JVM tests compile with -Werror, and Java 21 deprecates new URL(String)
       - name: Tests
         run: |
           python -m pip install -r .github/requirements/lint.txt
