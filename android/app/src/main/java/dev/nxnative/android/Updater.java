@@ -105,14 +105,14 @@ final class Updater {
     /** Whether this app checks at all: the release app, or a test app with an update.txt naming a repository or a URL */
     static boolean available(Context c) { return !sources(c).isEmpty(); }
 
-    static final String PEANUTS_REPO = "igawa6/peanuts-native";   // PEANUTS: where the Peanuts app's releases are published
+    static final String PEANUTS_REPO = BuildConfig.PN_UPDATE_REPO.isEmpty() ? "igawa6/peanuts-native" : BuildConfig.PN_UPDATE_REPO;   // PEANUTS: where the Peanuts app's releases are published (Stretch build: -PpnUpdateRepo)
 
     /** The sources this app asks, in order: UpdateCheck.SOURCES in the release app, those update.txt names in a test app (none without it) */
     static List<UpdateCheck.Source> sources(Context c) {
         if (BuildConfig.NX_LIVE) return UpdateCheck.SOURCES;
         java.util.Map<String, String> o = override(c);
         List<UpdateCheck.Source> l = new ArrayList<>();
-        if (o.isEmpty() && !BuildConfig.NX_PEANUTS_ID.isEmpty() && BuildConfig.APPLICATION_ID.equals("dev.nxnative.android.peanuts")) { l.add(UpdateCheck.github(PEANUTS_REPO)); return l; }   // PEANUTS: official APKs update the standard package; side-by-side builds need update.txt
+        if (o.isEmpty() && !BuildConfig.NX_PEANUTS_ID.isEmpty() && (BuildConfig.APPLICATION_ID.equals("dev.nxnative.android.peanuts") || !BuildConfig.PN_UPDATE_REPO.isEmpty())) { l.add(UpdateCheck.github(PEANUTS_REPO)); return l; }   // PEANUTS: official APKs update the standard package; side-by-side builds need update.txt
         if (o.containsKey("repo")) l.add(UpdateCheck.github(o.get("repo")));
         if (o.containsKey("forgejo")) l.add(UpdateCheck.forgejo(o.get("forgejo")));
         if (o.containsKey("dir")) l.add(UpdateCheck.github("test/test"));   // PEANUTS: a release in a folder (dev.peanuts.update.TestRelease)
