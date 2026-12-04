@@ -483,6 +483,8 @@ android {
         buildConfigField 'String', 'NX_PEANUTS_ID', "\"$nxPeanutsId\""   // PEANUTS: see nxPeanutsId above
         buildConfigField 'String', 'NEXTENDO_CLIENT_ID', "\"$nxNextendoClientId\""   // see nxNextendoClientId above
         buildConfigField 'boolean', 'NEXTENDO', "$nxNextendo"   // see nxNextendo above
+        // Stretch build: -PpnUpdateRepo=<owner/name> is the GitHub repository the app's own update check reads (Updater.sources); empty, upstream's. Nothing else follows it
+        buildConfigField 'String', 'PN_UPDATE_REPO', "\"${providers.gradleProperty('pnUpdateRepo').map { if (!(it ==~ /[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/)) throw new GradleException("pnUpdateRepo must be owner/name, not $it"); it }.getOrElse('')}\""
         buildConfigField 'boolean', 'NX_LSFG', "$nxLsfg"
         buildConfigField 'boolean', 'NX_RELEASE', "$nxRelease"   // PEANUTS: the Peanuts Native release (adb control is off by default in it, as in a play build: Prefs.adbControl)
         // The shader library the host loads: <pack>/shaders/v-<DMSH_VK_CHAIN>/dmsh_vk.lib (vka_shader.c); the launcher checks a pack has it before starting the game
