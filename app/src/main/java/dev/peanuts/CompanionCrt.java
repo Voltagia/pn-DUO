@@ -21,7 +21,7 @@ public final class CompanionCrt {
     /** Whether this Android can draw it (RuntimeShader as a RenderEffect: API 33) */
     public static boolean supported() { return Build.VERSION.SDK_INT >= 33; }
 
-    // crt.frag in AGSL. rect: the picture inside the view (FIT_CENTER); the rest of the view (black bars) is left as it is
+    // crt.frag in AGSL. rect: the picture inside the view (FIT_CENTER, or the whole view with Companion ratio's Stretch); the rest of the view (black bars) is left as it is
     private static final String AGSL =
         "uniform shader content;\n" +
         "uniform float4 rect;\n" +   // the picture in view pixels: x, y, w, h
@@ -101,10 +101,15 @@ public final class CompanionCrt {
         }
     }
 
-    /** Where the bitmap is drawn in the view (its FIT_CENTER box), in view pixels */
+    /** Where the bitmap is drawn in the view, in view pixels: its FIT_CENTER box, or the whole content box when the page is stretched (FIT_XY, CompanionRatio) */
     private static RectF picture(ImageView page) {
         Drawable d = page.getDrawable();
         if (d == null || d.getIntrinsicWidth() <= 0 || d.getIntrinsicHeight() <= 0) return null;
+        if (page.getScaleType() == ImageView.ScaleType.FIT_XY) {   // FIT_XY draws through the drawable's bounds, not the image matrix, which stays the identity
+            float[] p = CompanionRatio.picture(CompanionRatio.STRETCH, page.getWidth() - page.getPaddingLeft() - page.getPaddingRight(),
+                    page.getHeight() - page.getPaddingTop() - page.getPaddingBottom(), d.getIntrinsicWidth(), d.getIntrinsicHeight());
+            return new RectF(page.getPaddingLeft() + p[0], page.getPaddingTop() + p[1], page.getPaddingLeft() + p[0] + p[2], page.getPaddingTop() + p[1] + p[3]);
+        }
         RectF r = new RectF(0, 0, d.getIntrinsicWidth(), d.getIntrinsicHeight());
         Matrix m = page.getImageMatrix();
         if (m != null) m.mapRect(r);

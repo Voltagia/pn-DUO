@@ -246,6 +246,15 @@ While the stats page shows, the overlay over the game hides, since the same valu
 A four-finger tap on the game hides the companion or the app's page and leaves the second screen to Android, until the
 next four-finger tap shows it again. When nothing of the app's is there, the tap brings the game's page for this run.
 
+### The companion has bars at its sides. Can it fill the second screen?
+
+Yes. Most companions are made for the AYN Thor's almost square bottom screen (1240 x 1080). On a second screen of another shape, such as a 4:3 one, the companion keeps its shape and the rest is filled with its background.
+
+1. Open Settings › Screens › **Companion ratio**.
+2. Pick **Stretch to screen**. **Fit (keep shape)** brings back the bars.
+
+What you should see: the companion fills the whole second screen, also in a game that is already running once you are back in it, and a tap lands on what you tap. To choose for one game only, hold its cover, open the **Game** tab and tap **Companion ratio** in the **Companion** section; **Use global setting** follows Settings again. A companion beside the game, over it or on a TV always keeps its shape.
+
 ## When it does not work
 
 ### Why is the companion empty or waiting?

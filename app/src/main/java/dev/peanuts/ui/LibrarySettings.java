@@ -37,7 +37,7 @@ public final class LibrarySettings {
     public static final int REQ_MOD_FOLDER = 69, REQ_MOD_ZIP = 70;
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static String fontsState;   // "Reading the firmware…" and what came of it, while the rows show
-    private static PUi.Setting keysRow, fontsRow, directNspRow, companionsRow, themeRow, hapticsRow, motionRow, soundsRow, swapRow, tvRow, tvCompanionRow, besideRow, bottomRow, gamesRow, smoothRow, mixAudioRow, devRow, homeViewRow, rescanRow;
+    private static PUi.Setting keysRow, fontsRow, directNspRow, companionsRow, themeRow, hapticsRow, motionRow, soundsRow, swapRow, tvRow, tvCompanionRow, besideRow, bottomRow, gamesRow, ratioRow, smoothRow, mixAudioRow, devRow, homeViewRow, rescanRow;
     private static Activity rowsOf;
     private static boolean rescanAsked;   // Rescan was tapped: its row says what the scan found
 
@@ -170,6 +170,22 @@ public final class LibrarySettings {
             besideRow = new PUi.Setting(a, "", "Companion beside the game", null).toggle(a, PeanutsPrefs.beside(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.beside(a, on); refreshRows(); });
             besideRow.view.setOnClickListener(v -> besideRow.toggle.toggle());
             card.addView(besideRow.view);
+        }
+        // Companion ratio (dev.peanuts.CompanionRatio): how a companion page of another shape than the second screen is drawn there. Only where there is a second
+        // screen of the device's own, the one place it applies; a game's Companion section can choose for that game
+        ratioRow = null;
+        if (dev.peanuts.Companion.hasSecondDisplay(a)) {
+            ratioRow = new PUi.Setting(a, "📐", "Companion ratio", v -> {
+                int now = dev.peanuts.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.CompanionRatio.GLOBAL);
+                String[] choices = {dev.peanuts.CompanionRatio.label(dev.peanuts.CompanionRatio.FIT), dev.peanuts.CompanionRatio.label(dev.peanuts.CompanionRatio.STRETCH)};
+                new AlertDialog.Builder(a).setTitle("Companion ratio").setSingleChoiceItems(choices, now, (d, w) -> {
+                    Feel.picked(d);
+                    PeanutsPrefs.companionRatio(a, w);
+                    d.dismiss();
+                    refreshRows();
+                }).setNegativeButton("Cancel", null).show();
+            });
+            card.addView(ratioRow.view);
         }
         companionsRow = new PUi.Setting(a, "🖥️", "Dual-screen companions", Haptics.on(Haptics.Word.TICK, v -> a.startActivity(new Intent().setClassName(a.getPackageName(), "dev.peanuts.CatalogActivity"))))
                 .chevron(a);
@@ -326,6 +342,9 @@ public final class LibrarySettings {
                     : PeanutsPrefs.tvCompanion(a) ? "On: while you play on this device, a connected TV or monitor shows the companion."
                     : "Off: the companion stays on this device.");
         }
+        if (ratioRow != null) ratioRow.value(dev.peanuts.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.CompanionRatio.GLOBAL) == dev.peanuts.CompanionRatio.STRETCH
+                ? "Stretch to screen: a companion fills the second screen, also when it was made for another shape. A game's Companion section can choose for that game."
+                : "Fit (keep shape): a companion keeps its shape, with bars at its sides where the second screen's shape differs. A game's Companion section can choose for that game.");
         if (gamesRow != null) {
             boolean on = PeanutsPrefs.bottomScreen(a);
             gamesRow.view.setAlpha(on ? 1f : 0.5f);
