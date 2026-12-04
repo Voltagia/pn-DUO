@@ -1,0 +1,318 @@
+# Stretch build: follows each upstream Peanuts Native release with a build of it that includes Companion ratio (Stretch to screen by default), and
+# publishes it as a release of this fork, which the Stretch build's own update check reads (-PpnUpdateRepo). Setup: .github/stretch/README.md.
+#
+# For a new upstream release it syncs main to upstream, rebases companion-ratio and then stretch-build onto the release's tag, runs the Peanuts tests,
+# builds and signs the release APK, and publishes it with the same tag and upstream's notes. When a rebase conflicts or a test or the build fails, it
+# publishes nothing and opens an issue: an update without Companion ratio never reaches the device, and the installed build stays as it is.
+#
+# This file and .github/stretch/ exist only on stretch-build, never on companion-ratio (the upstream pull request). Scheduled runs use the default
+# branch's copy, so stretch-build is this fork's default branch.
+name: stretch-release
+
+on:
+  schedule:
+    - cron: '23 */6 * * *'   # every 6 hours
+  workflow_dispatch:
+    inputs:
+      beta:
+        description: 'Count upstream pre-releases (beta). Empty: the BETA_UPDATES repository variable (true/false, false when unset)'
+        type: choice
+        options: ['', 'true', 'false']
+        default: ''
+      tag:
+        description: 'Build this upstream tag instead of the newest one (for example v0.1.11-1)'
+        required: false
+        default: ''
+      dry_run:
+        description: 'Build and test, then publish only a draft release (never offered to the app) and push no branch'
+        type: boolean
+        default: false
+      force:
+        description: 'Build again even when this tag is already released here (it replaces that release)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: stretch-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  UPSTREAM: igawa6/peanuts-native
+  APP_ID_SUFFIX: peanutsstretch            # the application ID is dev.nxnative.android.<this>: installs beside the official app
+  APP_LABEL: Peanuts Native Stretch
+  NDK_VERSION: 28.2.13676358               # android/app/build.gradle's ndkVersion
+
+jobs:
+  pick:
+    name: Upstream release to build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      build: ${{ steps.pick.outputs.build }}
+      tag: ${{ steps.pick.outputs.tag }}
+      version: ${{ steps.pick.outputs.version }}
+      prerelease: ${{ steps.pick.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/stretch
+      - name: Pick the release, and follow upstream's withdrawn or promoted releases
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BETA_INPUT: ${{ inputs.beta }}
+          BETA_VAR: ${{ vars.BETA_UPDATES }}
+          TAG_INPUT: ${{ inputs.tag }}
+          FORCE: ${{ inputs.force || 'false' }}
+          DRY_RUN: ${{ inputs.dry_run || 'false' }}
+        run: |
+          beta=${BETA_INPUT:-$BETA_VAR}; [ "$beta" = true ] || beta=false
+          gh api "repos/$UPSTREAM/releases?per_page=50" > "$RUNNER_TEMP/upstream.json"
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/mine.json"
+          python3 .github/stretch/pick.py "$RUNNER_TEMP/upstream.json" "$RUNNER_TEMP/mine.json" "$beta" "$TAG_INPUT" "$FORCE" "$RUNNER_TEMP"
+          cp "$RUNNER_TEMP/notes.md" notes.md 2>/dev/null || true
+          if [ "$DRY_RUN" != true ]; then
+            while IFS=$'\t' read -r tag state; do
+              case $state in
+                draft)   echo "upstream withdrew $tag: withdrawn here too"; gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=true ;;
+                release) echo "upstream made $tag a full release: here too"; gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --prerelease=false ;;
+              esac
+            done < "$RUNNER_TEMP/flags.tsv"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.pick.outputs.build == 'true'
+        with:
+          name: notes
+          path: notes.md
+          retention-days: 7
+
+  build:
+    name: Rebase, test, build and publish ${{ needs.pick.outputs.tag }}
+    needs: pick
+    if: needs.pick.outputs.build == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      TAG: ${{ needs.pick.outputs.tag }}
+      VERSION: ${{ needs.pick.outputs.version }}
+      PRERELEASE: ${{ needs.pick.outputs.prerelease }}
+      DRY_RUN: ${{ inputs.dry_run || 'false' }}
+      ISSUE: ${{ github.workspace }}/../issue.md
+    steps:
+      # A token that may push workflow files: main and the rebased branches carry upstream's .github/workflows, which GITHUB_TOKEN may not push
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: stretch-build
+          fetch-depth: 0
+          token: ${{ secrets.SYNC_TOKEN }}
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: notes
+          path: ${{ runner.temp }}
+      - name: Fetch upstream
+        run: |
+          git config user.name "${{ vars.GIT_NAME || 'github-actions[bot]' }}"
+          git config user.email "${{ vars.GIT_EMAIL || '41898282+github-actions[bot]@users.noreply.github.com' }}"
+          git remote add upstream "https://github.com/$UPSTREAM.git"
+          git fetch --no-tags upstream main
+          git fetch --no-tags upstream "+refs/tags/$TAG:refs/tags/$TAG"
+          echo "Upstream $TAG is $(git rev-parse --short "$TAG^{commit}")" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Sync main to upstream
+        if: env.DRY_RUN != 'true'
+        run: git push --force origin "refs/remotes/upstream/main:refs/heads/main"
+
+      - name: Does upstream have its own companion ratio setting?
+        id: equivalent
+        run: |
+          # The launcher side of this feature names it; upstream's runtime port (aux_routing.h) always had the native option, so only the launcher and the host hook count
+          if git grep -q -E 'companionRatio|CompanionRatio|companion_ratio|PN_COMPANION_RATIO' "$TAG" -- android/app/src/main/java dm/peanuts/peanuts.c dm/peanuts/peanuts_jni.c; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+            git grep -n -E 'companionRatio|CompanionRatio|companion_ratio|PN_COMPANION_RATIO' "$TAG" -- android/app/src/main/java dm/peanuts/peanuts.c dm/peanuts/peanuts_jni.c | head -20 > "$RUNNER_TEMP/equivalent.txt"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Rebase companion-ratio and stretch-build onto ${{ env.TAG }}
+        id: rebase
+        run: |
+          fail() { printf '%s\n' "$@" > "$ISSUE"; exit 1; }
+          old_cr=$(git rev-parse origin/companion-ratio)
+          old_sb=$(git rev-parse origin/stretch-build)
+          git merge-base --is-ancestor "$old_cr" "$old_sb" || fail "## stretch-build is not on companion-ratio" "" \
+            "origin/stretch-build ($old_sb) does not contain origin/companion-ratio ($old_cr). Rebase stretch-build onto companion-ratio by hand (\`git rebase --onto companion-ratio <old companion-ratio> stretch-build\`), push it, and run this workflow again."
+          base=$(git merge-base "$old_cr" "$TAG")
+          n=$(git rev-list --count "$base..$old_cr")
+          [ "$n" -le 10 ] || fail "## companion-ratio would carry $n commits onto $TAG" "" \
+            "Its merge-base with $TAG is $(git rev-parse --short "$base"), so the rebase would replay upstream commits too: upstream's history was probably rewritten. Rebase companion-ratio onto $TAG by hand (\`git rebase --onto $TAG <its old base> companion-ratio\`), then stretch-build onto it, push both, and run this workflow again."
+          conflict() {
+            local branch=$1 onto=$2
+            { echo "## Rebasing $branch onto $onto conflicts"; echo
+              echo "Nothing was published: the installed Stretch build stays as it is until this is fixed."; echo
+              echo "Files in conflict:"; echo '```'; git diff --name-only --diff-filter=U; echo '```'; echo
+              echo "The commit that did not apply:"; echo '```'; git log -1 --format='%h %s' REBASE_HEAD 2>/dev/null || true; echo '```'; echo
+              echo "The conflicts:"; echo '```diff'; git diff | head -300; echo '```'; echo
+              echo "To fix it: \`git fetch upstream --tags\`, \`git checkout $branch\`, \`git rebase --onto $onto <old base> $branch\`, resolve, then rebase stretch-build onto companion-ratio, push both with \`--force-with-lease\` and run this workflow again (Actions › stretch-release › Run workflow)."
+            } > "$ISSUE"
+            git rebase --abort || true
+            exit 1
+          }
+          git checkout -q -B companion-ratio "$old_cr"
+          git rebase --onto "$TAG" "$base" companion-ratio || conflict companion-ratio "$TAG"
+          git checkout -q -B stretch-build "$old_sb"
+          git rebase --onto companion-ratio "$old_cr" stretch-build || conflict stretch-build companion-ratio
+          echo "old_cr=$old_cr" >> "$GITHUB_OUTPUT"
+          echo "old_sb=$old_sb" >> "$GITHUB_OUTPUT"
+          # Every commit of the feature already upstream (the rebase dropped them as applied): upstream merged it
+          if [ "$(git rev-list --count "$TAG..companion-ratio")" = 0 ]; then echo "merged=true" >> "$GITHUB_OUTPUT"; else echo "merged=false" >> "$GITHUB_OUTPUT"; fi
+          echo "companion-ratio: $(git rev-list --count "$TAG..companion-ratio") commit(s) on $TAG; stretch-build: $(git rev-list --count companion-ratio..stretch-build) more" >> "$GITHUB_STEP_SUMMARY"
+
+      # The tests are peanuts.yml's checks job, run on the rebased stretch-build, plus the update check's JVM tests (Updater is the one launcher file the
+      # personal commit changes besides CompanionRatio's default)
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: .github/requirements/lint.txt
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Tests
+        run: |
+          python -m pip install -r .github/requirements/lint.txt
+          mkdir -p "$RUNNER_TEMP/logs"
+          fail=0
+          for t in peanuts/tests/test_*.py; do
+            echo "::group::$t"
+            python "$t" > "$RUNNER_TEMP/logs/$(basename "$t").log" 2>&1 || { fail=1; echo "::error::$t failed"; }
+            tail -5 "$RUNNER_TEMP/logs/$(basename "$t").log"
+            echo "::endgroup::"
+          done
+          python -m unittest dm/tools/tests/test_android_update.py > "$RUNNER_TEMP/logs/test_android_update.log" 2>&1 || { fail=1; echo "::error::test_android_update failed"; }
+          cmake -S dm/peanuts/import -B "$RUNNER_TEMP/nximport" -DCMAKE_BUILD_TYPE=Release > "$RUNNER_TEMP/logs/importer.log" 2>&1 \
+            && cmake --build "$RUNNER_TEMP/nximport" -j 4 >> "$RUNNER_TEMP/logs/importer.log" 2>&1 \
+            && ctest --test-dir "$RUNNER_TEMP/nximport" --output-on-failure >> "$RUNNER_TEMP/logs/importer.log" 2>&1 || { fail=1; echo "::error::importer tests failed"; }
+          { sh peanuts/scripts/check-profiles.sh && sh peanuts/scripts/check-runtime-profile.sh && sh peanuts/scripts/check-runtime-version.sh; } > "$RUNNER_TEMP/logs/checks.log" 2>&1 || { fail=1; echo "::error::profile checks failed"; }
+          if [ $fail != 0 ]; then
+            { echo "## Tests fail on $TAG with Companion ratio"; echo
+              echo "Nothing was published: the installed Stretch build stays as it is until this is fixed. The rebase itself applied cleanly; no branch was pushed."; echo
+              for f in "$RUNNER_TEMP"/logs/*.log; do
+                if grep -qE '^(FAIL|ERROR)|Traceback|failed|\[RED\]' "$f"; then echo "### $(basename "$f")"; echo '```'; tail -60 "$f"; echo '```'; fi
+              done
+              echo "Upstream's own tests may fail on this tag too: compare with upstream's peanuts workflow run for $TAG before changing the feature."
+              echo "The full logs are this run's \`logs\` artifact: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            } > "$ISSUE"
+            exit 1
+          fi
+
+      # The build: android/README.md's "Build the APK" with the release's flags (peanuts/docs/RELEASING.md, BUILD-KITS.md): the packer's stage first
+      # (peanuts/scripts/ondevice-stage.sh, the Linux form of android/ondevice/build.sh), then Gradle
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: '10.0.x'   # dm/gfx/tools/dmsh_xlate_android targets net10.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/work/dl
+          key: stage-downloads-${{ hashFiles('android/ondevice/build.sh', 'dm/gfx/tools/dmsh_xlate_android/build_spirv_tools.sh') }}
+      - name: Android NDK and SDK parts
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zsh ninja-build > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" "platforms;android-36" > /dev/null
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "sdk.dir=$ANDROID_HOME" > android/app/local.properties
+      - name: The packer's stage
+        run: |
+          zsh peanuts/scripts/ondevice-stage.sh "$RUNNER_TEMP/work" > "$RUNNER_TEMP/logs/stage.log" 2>&1 || {
+            { echo "## The packer's stage did not build for $TAG"; echo; echo "Nothing was published."; echo; echo '```'; tail -80 "$RUNNER_TEMP/logs/stage.log"; echo '```'; } > "$ISSUE"
+            exit 1; }
+      - name: Release APK
+        env:
+          SIGN_STORE_B64: ${{ secrets.NX_SIGN_STORE_B64 }}
+          NX_SIGN_ALIAS: ${{ secrets.NX_SIGN_ALIAS }}
+          NX_SIGN_PASS: ${{ secrets.NX_SIGN_PASS }}
+        run: |
+          [ -n "$SIGN_STORE_B64" ] || { printf '%s\n' "## No signing key" "" "Set the NX_SIGN_STORE_B64, NX_SIGN_ALIAS and NX_SIGN_PASS secrets (.github/stretch/README.md)." > "$ISSUE"; exit 1; }
+          export NX_SIGN_STORE="$RUNNER_TEMP/release.jks"
+          printf '%s' "$SIGN_STORE_B64" | base64 -d > "$NX_SIGN_STORE"
+          cd android/app
+          ./gradlew --no-daemon -PnxApp=peanuts -PnxAppId="$APP_ID_SUFFIX" -PnxLabel="$APP_LABEL" -PnxRelease=true -PnxVersion="$VERSION" \
+            -PnxKits=remote -PnxPackStage="$RUNNER_TEMP/work/stage" -PpnUpdateRepo="$GITHUB_REPOSITORY" apk > "$RUNNER_TEMP/logs/gradle.log" 2>&1 || {
+            { echo "## The APK did not build for $TAG"; echo; echo "Nothing was published."; echo; echo '```'; grep -E 'error|FAILED|What went wrong' -A3 "$RUNNER_TEMP/logs/gradle.log" | tail -80; echo '```'; } > "$ISSUE"
+            rm -f "$NX_SIGN_STORE"; exit 1; }
+          rm -f "$NX_SIGN_STORE"
+          apk=$(ls out/*.apk | head -1)
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          # What the app's updater and Android will check: the package, the version (the build kits are fetched by it) and the signer
+          "$bt/aapt2" dump badging "$apk" | head -1 | tee "$RUNNER_TEMP/badging.txt"
+          grep -q "name='dev.nxnative.android.$APP_ID_SUFFIX'" "$RUNNER_TEMP/badging.txt"
+          grep -q "versionName='$VERSION'" "$RUNNER_TEMP/badging.txt"
+          "$bt/apksigner" verify --print-certs "$apk" | grep -i 'SHA-256' | head -1 >> "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/release"
+          cp "$apk" "$RUNNER_TEMP/release/PeanutsNative-$VERSION-stretch.apk"
+
+      - name: Push the rebased branches
+        if: env.DRY_RUN != 'true'
+        run: |
+          git push --force-with-lease="companion-ratio:${{ steps.rebase.outputs.old_cr }}" origin companion-ratio
+          git push --force-with-lease="stretch-build:${{ steps.rebase.outputs.old_sb }}" origin stretch-build
+          git push origin "refs/tags/$TAG" 2>/dev/null || true   # upstream's tag: the release below is made on it
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git push origin "refs/tags/$TAG" 2>/dev/null || true
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes; fi   # a draft from a dry run, or forced
+          flags=()
+          [ "$PRERELEASE" = true ] && flags+=(--prerelease)
+          [ "$DRY_RUN" = true ] && flags+=(--draft)
+          gh release create "$TAG" "$RUNNER_TEMP/release/PeanutsNative-$VERSION-stretch.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Peanuts Native $VERSION (stretch)" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+          echo "Published $TAG$([ "$DRY_RUN" = true ] && echo ' as a draft')" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Tell when upstream has an equivalent setting
+        if: success() && (steps.equivalent.outputs.found == 'true' || steps.rebase.outputs.merged == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Upstream $TAG has its own companion ratio setting"
+          { echo "Upstream's $TAG names a companion ratio in its launcher or host hook, or already holds every commit of companion-ratio."; echo
+            [ -f "$RUNNER_TEMP/equivalent.txt" ] && { echo '```'; cat "$RUNNER_TEMP/equivalent.txt"; echo '```'; echo; }
+            echo "If it does what Stretch does here, you can switch back to the official Peanuts Native app: it is installed beside this one (another application ID), so"
+            echo "pick Stretch in its Settings › Screens, check a companion on the second screen, then uninstall Peanuts Native Stretch (back up its saves first: a game's Saves tab › Back up saves)."
+            echo "This build was still published as usual."
+          } > "$RUNNER_TEMP/notice.md"
+          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/notice.md"
+          else gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$RUNNER_TEMP/notice.md"; fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: logs
+          path: ${{ runner.temp }}/logs
+          retention-days: 14
+      - name: Open an issue (nothing was published)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Stretch build: $TAG not published"
+          [ -f "$ISSUE" ] || printf '%s\n' "## A step failed" "" "Nothing was published. See the run's log." > "$ISSUE"
+          if [ "${{ steps.equivalent.outputs.found }}" = true ]; then
+            printf '\n%s\n' "Note: upstream's $TAG seems to have its own companion ratio setting, which may be why this failed. If it does what Stretch does, you can switch back to the official app (installed beside this one) and stop this workflow." >> "$ISSUE"
+          fi
+          printf '\n%s\n' "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" >> "$ISSUE"
+          n=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
+          if [ -n "$n" ]; then gh issue comment "$n" --repo "$GITHUB_REPOSITORY" --body-file "$ISSUE"
+          else gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$ISSUE"; fi
