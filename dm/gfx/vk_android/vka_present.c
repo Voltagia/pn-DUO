@@ -1144,7 +1144,10 @@ static int present_one(const pq_item *it) {
     if (!r) vka_ctl_shot_done(g_fr[k].fence);
     if (rb) vka_rb_submitted(g_fr[k].fence, !r);   // PEANUTS: texture readback: the copies recorded above are done when this fence signals
     if (r == VK_ERROR_DEVICE_LOST || pr == VK_ERROR_DEVICE_LOST) vka_device_lost(r ? "the present's submission" : "vkQueuePresentKHR");
-    if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("present submission %d", r); return 0; }
+    if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("present submission %d", r);
+        if (r != VK_ERROR_DEVICE_LOST) { VkFenceCreateInfo fi = {VK_STRUCTURE_TYPE_FENCE_CREATE_INFO, .flags = VK_FENCE_CREATE_SIGNALED_BIT}; VkFence nf = VK_NULL_HANDLE;   // the reset fence never reached the queue and would never signal: the next wait on this slot would block for ever
+            if (!vk.vkCreateFence(V.dev, &fi, NULL, &nf)) { vk.vkDestroyFence(V.dev, g_fr[k].fence, NULL); g_fr[k].fence = nf; } }   // no new fence (out of memory): the old one stays, as before
+        return 0; }
     if (pr == VK_ERROR_OUT_OF_DATE_KHR) g_recreate = 1;
     else if (pr == VK_SUBOPTIMAL_KHR) suboptimal();
     else if (pr) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("vkQueuePresentKHR %d", pr); }
