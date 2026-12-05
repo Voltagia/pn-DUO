@@ -213,6 +213,11 @@ public final class LibrarySettings {
                 .toggle(a, PeanutsPrefs.betaUpdates(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.betaUpdates(a, on); UpdatePage.betaChanged(a, on); });
         beta.view.setOnClickListener(v -> beta.toggle.toggle());
         card.addView(beta.view);
+        // PEANUTS STRETCH: the app's settings to a file and back (dev.peanuts.settings.SettingsBackup; SettingsSections puts the rows under App › Backup)
+        card.addView(new PUi.Setting(a, "", "Export settings", Haptics.on(Haptics.Word.TICK, v -> dev.peanuts.settings.SettingsBackup.start(a, false))).chevron(a)
+                .value("Save the app's and every game's settings to a file").view);
+        card.addView(new PUi.Setting(a, "", "Import settings", Haptics.on(Haptics.Word.TICK, v -> dev.peanuts.settings.SettingsBackup.start(a, true))).chevron(a)
+                .value("Put settings from an exported file in place, then start again").view);
         // Build kits (dev.peanuts.build.Kits; SettingsSections puts the row under App › Updates): only an APK that downloads them has the row. An APK that brings
         // them and takes newer mod kits only has the row Mod kits in its place
         if (dev.peanuts.build.Kits.remote()) card.addView(KitsUi.row(a));
