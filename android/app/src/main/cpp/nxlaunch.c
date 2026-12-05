@@ -717,8 +717,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
             char path[64], name[32] = ""; snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid);
             FILE *f = fopen(path, "r"); if (!f) continue;
             if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
-            name[strcspn(name, "
-")] = 0;
+            name[strcspn(name, "\n")] = 0;
             int enc = !strcmp(name, "vk-enc"), g = !strcmp(name, "vk-replay") ? 1 : enc || !strncmp(name, "0x", 2) ? 2 : 0;
             if (!g) continue;
             unsigned long long ns = 0; snprintf(path, sizeof path, "/proc/self/task/%d/schedstat", tid);
@@ -779,8 +778,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
                 char b[300]; int o = snprintf(b, sizeof b, "[nxlaunch] thread placement: busiest first:");
                 for (int k = 0; k < np && o < (int)sizeof b; k++)
                     o += snprintf(b + o, sizeof b - o, "%s '%s' (%.0f %% of a core) alone on a fast core", k ? "," : "", th[pick[k]].name, th[pick[k]].d * 100.0 / (double)win);
-                fprintf(stderr, "%s
-", b);
+                fprintf(stderr, "%s\n", b);
             }
             return placed;
         }
