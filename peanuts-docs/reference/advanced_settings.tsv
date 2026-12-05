@@ -1,5 +1,8 @@
 # One row for each row of peanuts-docs/reference/env_switches.tsv (packer/advanced_switches.py writes and checks it; the columns are described there). The launcher shows the
 # friendly and advanced rows in Settings > Advanced and on each game's page; developer rows are behind "Show developer options"; internal rows are never shown.
+PN_ADPF_GUEST	developer	Graphics			text			both						
+PN_COMPANION_RATIO	developer	Game			text			both						
+PN_PIN_MODE	developer	Graphics			text			both						
 name	tier	area	label	try_if	type	choices	default	scope	warn	owner	profile_key	games	fixes	reason
 DMSH_VK_ABSENT_FILE	internal	Packing			text			both						Packer-generated per-build shader exclusion list
 DMSH_VK_BATCH	developer	Packing			text			both						
@@ -663,3 +666,4 @@ PN_NEXTENDO_SERVER	internal	Game			text			both						test hook: no effect on a ph
 PN_NEXTENDO_TOKEN	internal	Game			text			both						the launcher's alone; an env.txt line is dropped
 PN_ONLINE	internal	Game			text			both						the launcher's alone; an env.txt line is dropped
 PN_SHADERWATCH	developer	Graphics			text		off	both						
+PN_THREADS_LOG	developer	Graphics			text			both						

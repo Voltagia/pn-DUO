@@ -118,7 +118,7 @@ def fork_rows():
     read = {}
     for p in tracked():
         if p.endswith(CODE) and (REPO / p).is_file():
-            for n in re.findall(r'(?:getenv|env_int)\(\s*"([A-Z][A-Z0-9_]*)"', (REPO / p).read_text(encoding='utf-8', errors='replace')): read.setdefault(n, set()).add(p)   # env_int: peanuts_gpufloor.c's getenv wrapper (#457)
+            for n in re.findall(r'(?:getenv|env_int|VKA_ENVF?)\(\s*"([A-Z][A-Z0-9_]*)"', (REPO / p).read_text(encoding='utf-8', errors='replace')): read.setdefault(n, set()).add(p)   # env_int: peanuts_gpufloor.c's getenv wrapper (#457)
     for n in read:
         if n.startswith('PN_') and n not in have: have[n] = '\t'.join([n, guess(n, read[n], set()), ''])
     return [have[n] + '\n' for n in sorted(have) if n in read]
