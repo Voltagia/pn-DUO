@@ -142,7 +142,7 @@ if(PEANUTS_RT_TEST)
   add_executable(vka_readback_test test/vka_readback_test.c)
   target_link_libraries(vka_readback_test PRIVATE Threads::Threads)
   target_compile_options(vka_readback_test PRIVATE -std=gnu11 -Wall -Wno-unused-function -Wno-enum-compare)
-  # `ctest` in the build folder (or the `test` target) runs the three
+  # `ctest` in the build folder (or the `test` target) runs them
   enable_testing()
   add_test(NAME svc_test COMMAND svc_test)
   add_test(NAME gaps_test COMMAND gaps_test ${CMAKE_CURRENT_BINARY_DIR}/gaps_test.scratch)
@@ -153,6 +153,9 @@ if(PEANUTS_RT_TEST)
   target_include_directories(vfs_test PRIVATE ${PNRT_DIR}/shim ${PNRT_DIR} ${PNRT_INC_ROOT} ${PNRT_THIRD_PARTY})
   target_compile_definitions(vfs_test PRIVATE PNRT=1 EDEN_DSMOD_BUILD_DEV_TOOLS=0)
   add_test(NAME vfs_test COMMAND vfs_test ${CMAKE_CURRENT_BINARY_DIR}/vfs_test.scratch)
+  # Companion ratio's Rearrange: the pure layout rules (mods/mod_rearrange.h), no runtime needed
+  add_executable(rearrange_test test/rearrange_test.cpp)
+  add_test(NAME rearrange_test COMMAND rearrange_test)
   add_executable(rt_test test/rt_test.cpp)
   target_link_libraries(rt_test PRIVATE peanuts_rt)
   target_include_directories(rt_test PRIVATE ${PNRT_THIRD_PARTY}/stb ${PNRT_THIRD_PARTY})

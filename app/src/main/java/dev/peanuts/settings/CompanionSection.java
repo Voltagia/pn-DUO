@@ -199,10 +199,12 @@ public final class CompanionSection {
             // Companion ratio for this game: only where there is a second screen of the device's own, the one place it applies (CompanionPresentation)
             if (!ss.equals(OFF) && dev.peanuts.Companion.hasSecondDisplay(c)) {
                 String own = companionRatio(c, titleId);
-                int pick = dev.peanuts.CompanionRatio.parse(own) + 1;   // 0 Use global setting, 1 Fit, 2 Stretch
+                int pick = dev.peanuts.CompanionRatio.parse(own) + 1;   // 0 Use global setting, then the ratios by number (CompanionRatio.CHOICES)
                 int global = dev.peanuts.CompanionRatio.resolve(dev.peanuts.PeanutsPrefs.companionRatio(c), dev.peanuts.CompanionRatio.GLOBAL);
-                String[] choices = {"Use global setting (" + dev.peanuts.CompanionRatio.label(global) + ")", dev.peanuts.CompanionRatio.label(dev.peanuts.CompanionRatio.FIT),
-                        dev.peanuts.CompanionRatio.label(dev.peanuts.CompanionRatio.STRETCH)};
+                String[] ratios = dev.peanuts.CompanionRatio.labels();
+                String[] choices = new String[ratios.length + 1];
+                choices[0] = "Use global setting (" + dev.peanuts.CompanionRatio.label(global) + ")";
+                System.arraycopy(ratios, 0, choices, 1, ratios.length);
                 body.addView(ui.setting("📐", "Companion ratio", pick == 0 ? "Global setting: " + dev.peanuts.CompanionRatio.label(global) : dev.peanuts.CompanionRatio.label(pick - 1),
                         v -> new AlertDialog.Builder(c).setTitle("Companion ratio").setSingleChoiceItems(choices, pick, (d, w) -> {
                             dev.peanuts.ui.Feel.picked(d);

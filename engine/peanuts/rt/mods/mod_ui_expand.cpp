@@ -18,6 +18,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/mods/mod_rearrange.h"
 #include "core/mods/mod_ui.h"
 
 namespace Core::Mods {
@@ -32,6 +33,11 @@ s32 ResolveBindOffset(s32 base, const std::string& bind, float scale,
     return std::isfinite(result) ? static_cast<s32>(std::clamp(result, -32768.0, 32768.0)) : base;
 }
 
+s32 ResolveBindX(const Widget& widget, const StateSnapshot& snapshot) {
+    const s32 x = ResolveBindOffset(widget.rect[0], widget.x_bind, widget.x_scale, snapshot);
+    return widget.x_spread ? widget.x_spread->Map(x) : x;
+}
+
 /// Repeating widgets become one widget per element. Both drawing and hit testing need the
 /// same answer, so the expansion lives here rather than inside the renderer.
 
@@ -43,7 +49,7 @@ size_t ExpandTemplateInto(const Page& page, const Widget& source, const StateSna
                           std::vector<Widget>& out, size_t count, ScrollMemo* memo,
                           std::vector<s64>* slot_index = nullptr) {
     const auto position = [&snapshot](Widget& widget) {
-        widget.rect[0] = ResolveBindOffset(widget.rect[0], widget.x_bind, widget.x_scale, snapshot);
+        widget.rect[0] = ResolveBindX(widget, snapshot);
         widget.rect[1] = ResolveBindOffset(widget.rect[1], widget.y_bind, widget.y_scale, snapshot);
     };
     // List fields hold "{i}" rarely: look once per template, not per element.
@@ -452,7 +458,7 @@ size_t ExpandWidgetsInto(const Page& page, const StateSnapshot& snapshot,
             Widget& w = count < slots.size() ? slots[count] : slots.emplace_back();
             ++count;
             w = source;
-            w.rect[0] = ResolveBindOffset(source.rect[0], source.x_bind, source.x_scale, snapshot);
+            w.rect[0] = ResolveBindX(source, snapshot);
             w.rect[1] = ResolveBindOffset(source.rect[1], source.y_bind, source.y_scale, snapshot);
             ApplyAutoWidth(w, snapshot);
             continue;
@@ -480,7 +486,7 @@ void ExpandWidgetRefsInto(const Page& page, const StateSnapshot& snapshot,
             }
             Widget& w = count < slots.size() ? slots[count] : slots.emplace_back();
             w = source;
-            w.rect[0] = ResolveBindOffset(source.rect[0], source.x_bind, source.x_scale, snapshot);
+            w.rect[0] = ResolveBindX(source, snapshot);
             w.rect[1] = ResolveBindOffset(source.rect[1], source.y_bind, source.y_scale, snapshot);
             ApplyAutoWidth(w, snapshot);
             plan.emplace_back(nullptr, count++);
