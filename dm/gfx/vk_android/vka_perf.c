@@ -361,6 +361,68 @@ static void ts_busiest(const tsnap *base, const tsnap *now, char *out, size_t n)
         o += (size_t)snprintf(out + o, n - o, "%s '%s' %.0f", k ? "," : "", nm, top[k].d / 1e6);
     }
 }
+// PEANUTS DUO: what the CPU does, every PN_THREADS_LOG ms (live; default 5000, 0 off), from the sampler's own readings (the presenting thread never scans /proc):
+//   [vk] threads over 5.0 s: 2.84 of 8 cores busy; '0x1001 Main' 4310 ms (86 %) on cpu7, 'vk-replay' 1520 (30 %) on cpu6, ...
+// the six threads that ran most, each with its share of one core and the core it ran on last; a frame rate that drops while one thread sits near 100 % is that
+// thread's work (the game's own when its name starts with 0x). The busiest game thread also joins the ADPF session (PN_ADPF_GUEST, live, default 1): the session's
+// reports carry the frame's real interval, so a frame that runs late asks the system for faster clocks and cores for that thread as well, not only for the replay's
+static int g_guest;   // the game thread in the session (g_mu)
+static void guest_join(int tid) {
+    if (!avail()) return;
+    pthread_mutex_lock(&g_mu);
+    if (tid != g_guest) {
+        int k = 0; while (k < g_nt && g_tid[k] != g_guest) k++;
+        if (g_guest && k < g_nt) { g_tid[k] = g_tid[--g_nt]; g_dirty = 1; }   // the previous busiest game thread leaves
+        int have = 0; for (int i = 0; i < g_nt; i++) if (g_tid[i] == tid) have = 1;
+        if (tid && !have && g_nt < MAXT) { g_tid[g_nt++] = tid; g_dirty = 1; }
+        g_guest = have ? 0 : tid;   // (a thread already in the session for itself is never taken out)
+        session_update();
+        static int n; if (tid && n++ < 4) VLOG("ADPF: the busiest game thread (%d) is in the session (PN_ADPF_GUEST=0: only the replay's threads)", tid);
+    }
+    pthread_mutex_unlock(&g_mu);
+}
+static void ts_name(int tid, char *nm, size_t n) {
+    char path[64]; snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid); snprintf(nm, n, "?");
+    FILE *f = fopen(path, "re"); if (f) { if (fgets(nm, (int)n, f)) nm[strcspn(nm, "\n")] = 0; fclose(f); }
+}
+static int ts_core(int tid) {   // the core the thread ran on last (/proc/<tid>/stat field 39), -1 unknown
+    char path[64], b[640]; snprintf(path, sizeof path, "/proc/self/task/%d/stat", tid);
+    FILE *f = fopen(path, "re"); if (!f) return -1;
+    size_t k = fread(b, 1, sizeof b - 1, f); fclose(f); b[k] = 0;
+    char *q = strrchr(b, ')'); if (!q) return -1;
+    int field = 2; for (char *c = q + 1; *c; c++) if (*c == ' ' && ++field == 39) return atoi(c + 1);
+    return -1;
+}
+static void threads_window(const tsnap *now) {
+    static tsnap *win; if (!win) { win = malloc(sizeof *win); if (!win) return; win->t = 0; }
+    int ms = VKA_ENV("PN_THREADS_LOG", 5000), guest = VKA_ENV("PN_ADPF_GUEST", 1);
+    if (ms <= 0 && !guest) return;
+    if (!win->t) { *win = *now; return; }
+    uint64_t per = (uint64_t)(ms > 0 ? ms : 5000) * 1000000ull;
+    if (now->t - win->t < per) return;
+    struct { int tid; uint64_t d; } top[6] = {{0}}; uint64_t all = 0, gbest = 0; int gtid = 0;
+    for (int i = 0; i < now->n; i++) {
+        uint64_t prev = 0; int seen = 0;
+        for (int j = 0; j < win->n; j++) if (win->e[j].tid == now->e[i].tid) { prev = win->e[j].ns; seen = 1; break; }
+        if (!seen) continue;   // born in the window: next time
+        uint64_t d = now->e[i].ns > prev ? now->e[i].ns - prev : 0; all += d;
+        for (int k = 0; k < 6; k++) if (d > top[k].d) { for (int m = 5; m > k; m--) top[m] = top[m - 1]; top[k].tid = now->e[i].tid; top[k].d = d; break; }
+        if (guest && d > gbest) { char nm[32]; ts_name(now->e[i].tid, nm, sizeof nm); if (!strncmp(nm, "0x", 2)) { gbest = d; gtid = now->e[i].tid; } }
+    }
+    double w = (now->t - win->t) / 1e9;
+    if (guest) guest_join(gbest * 5 >= (uint64_t)((now->t - win->t) / 5) ? gtid : 0);   // a game thread busy 4 % of the window or more; else none
+    else guest_join(0);
+    if (ms > 0) {
+        char b[600]; long nc = sysconf(_SC_NPROCESSORS_CONF);
+        size_t o = (size_t)snprintf(b, sizeof b, "threads over %.1f s: %.2f of %ld cores busy;", w, all / 1e9 / w, nc);
+        for (int k = 0; k < 6 && top[k].d && o < sizeof b; k++) {
+            char nm[32]; ts_name(top[k].tid, nm, sizeof nm);
+            o += (size_t)snprintf(b + o, sizeof b - o, "%s '%s' %.0f ms (%.0f %%) on cpu%d", k ? "," : "", nm, top[k].d / 1e6, top[k].d / 1e7 / w, ts_core(top[k].tid));
+        }
+        VLOG("%s", b);
+    }
+    *win = *now;
+}
 static void *ts_main(void *a) {
     (void)a; pthread_setname_np(pthread_self(), "dm-lfthreads");
     tsnap *tmp = malloc(sizeof *tmp), *base = malloc(sizeof *base); if (!tmp || !base) return NULL;
@@ -377,6 +439,7 @@ static void *ts_main(void *a) {
         uint64_t since = q >= 0 ? g_tsq[q].since : 0, fq = q >= 0 ? g_tsq[q].f : 0;
         pthread_mutex_unlock(&g_tsmu);
         int ok = ts_read(tmp);
+        if (ok) threads_window(tmp);   // PEANUTS DUO
         pthread_mutex_lock(&g_tsmu);
         if (q >= 0) {
             int got = 0;

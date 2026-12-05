@@ -615,8 +615,95 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
             reported = 1;
         }
     }
+    // PEANUTS DUO: busiest first (PN_PIN_MODE=classic: the placement above, by name only). The threads that ran most since the last call (schedstat) get the fast
+    // cores, one each, whatever their names: in a game whose own thread is the bottleneck (Fire Emblem's: ~90 % of a core) that thread runs at the top clock rather
+    // than the replay. The encoder never takes one (it spins while it waits, so its run time says nothing). The other loaded threads (20 % of a core or more) go to
+    // the middle cores, and the game's light threads to every core but the fast ones, so they never take the fast cores' time. A thread keeps its fast core until
+    // another runs 20 % more. The first call has nothing to compare: the placement above
+    enum { PT_MAX = 256 };
+    static struct { int tid; unsigned long long ns; } prev[PT_MAX]; static int nprev; static long long prev_t; static int owner[4], nown;
+    struct { int tid, g, enc; unsigned long long ns, d; char name[32]; } th[PT_MAX]; int nth = 0;
+    const char *pm = getenv("PN_PIN_MODE");
+    int adaptive = !(pm && !strcmp(pm, "classic")) && !CPU_EQUAL(&fast, &mid) && CPU_COUNT(&fast) >= 1;
+    struct timespec now_ts; clock_gettime(CLOCK_MONOTONIC, &now_ts);
+    long long now_t = (long long)now_ts.tv_sec * 1000000000ll + now_ts.tv_nsec, win = prev_t ? now_t - prev_t : 0;
     DIR *d = opendir("/proc/self/task"); if (!d) return 0;
     int placed = 0; struct dirent *e;
+    if (adaptive) {
+        while ((e = readdir(d)) && nth < PT_MAX) {
+            int tid = atoi(e->d_name); if (tid <= 0) continue;
+            char path[64], name[32] = ""; snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid);
+            FILE *f = fopen(path, "r"); if (!f) continue;
+            if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
+            name[strcspn(name, "
+")] = 0;
+            int enc = !strcmp(name, "vk-enc"), g = !strcmp(name, "vk-replay") ? 1 : enc || !strncmp(name, "0x", 2) ? 2 : 0;
+            if (!g) continue;
+            unsigned long long ns = 0; snprintf(path, sizeof path, "/proc/self/task/%d/schedstat", tid);
+            if ((f = fopen(path, "r"))) { if (fscanf(f, "%llu", &ns) != 1) ns = 0; fclose(f); }
+            unsigned long long d0 = 0; int seen = 0;
+            for (int i = 0; i < nprev; i++) if (prev[i].tid == tid) { d0 = ns > prev[i].ns ? ns - prev[i].ns : 0; seen = 1; break; }
+            th[nth].tid = tid; th[nth].g = g; th[nth].enc = enc; th[nth].ns = ns; th[nth].d = seen ? d0 : 0; snprintf(th[nth].name, sizeof th[nth].name, "%s", name); nth++;
+        }
+        closedir(d);
+        int first = !win || win < 1000000000ll;   // no earlier reading (or one too recent to measure by)
+        nprev = 0; for (int i = 0; i < nth; i++) { prev[nprev].tid = th[i].tid; prev[nprev].ns = th[i].ns; nprev++; }
+        prev_t = now_t;
+        if (!first) {
+            int nf = CPU_COUNT(&fast); if (nf > 4) nf = 4;
+            int pick[4], np = 0;
+            for (int k = 0; k < nf; k++) {   // the busiest, one per fast core; the encoder never
+                int best = -1;
+                for (int i = 0; i < nth; i++) {
+                    if (th[i].enc) continue;
+                    int taken = 0; for (int j = 0; j < np; j++) if (pick[j] == i) taken = 1;
+                    if (!taken && (best < 0 || th[i].d > th[best].d)) best = i;
+                }
+                if (best < 0 || th[best].d * 10 < (unsigned long long)win) break;   // under 10 % of a core: nobody needs a fast core
+                pick[np++] = best;
+            }
+            for (int k = 0; k < np; k++) {   // a thread that had a fast core keeps it unless the new one ran 20 % more
+                int inc = 0; for (int j = 0; j < nown; j++) if (owner[j] == th[pick[k]].tid) inc = 1;
+                if (inc) continue;
+                for (int i = 0; i < nth; i++) {
+                    int was = 0; for (int j = 0; j < nown; j++) if (owner[j] == th[i].tid) was = 1;
+                    int chosen = 0; for (int j = 0; j < np; j++) if (pick[j] == i) chosen = 1;
+                    if (was && !chosen && th[i].d * 6 >= th[pick[k]].d * 5) { pick[k] = i; break; }
+                }
+            }
+            {   // a thread that keeps a fast core keeps the same one (slot k is the k-th fast core)
+                int slot[4]; for (int k = 0; k < 4; k++) slot[k] = -1;
+                for (int k = 0; k < np; k++) for (int j = 0; j < nown && j < np; j++) if (owner[j] == th[pick[k]].tid && slot[j] < 0) { slot[j] = pick[k]; pick[k] = -1; break; }
+                for (int k = 0; k < np; k++) if (pick[k] >= 0) for (int j = 0; j < np; j++) if (slot[j] < 0) { slot[j] = pick[k]; break; }
+                for (int k = 0; k < np; k++) pick[k] = slot[k];
+            }
+            cpu_set_t rest, one[4]; CPU_ZERO(&rest);
+            int n = (int)sysconf(_SC_NPROCESSORS_CONF); if (n > CPU_SETSIZE) n = CPU_SETSIZE;
+            for (int c = 0; c < n; c++) if (!CPU_ISSET(c, &fast)) CPU_SET(c, &rest);
+            int ci = 0;
+            for (int c = 0; c < CPU_SETSIZE && ci < np; c++) if (CPU_ISSET(c, &fast)) { CPU_ZERO(&one[ci]); CPU_SET(c, &one[ci]); ci++; }
+            for (int k = ci; k < np; k++) one[k] = fast;
+            int changed = np != nown;
+            for (int k = 0; k < np && !changed; k++) if (owner[k] != th[pick[k]].tid) changed = 1;
+            nown = np; for (int k = 0; k < np; k++) owner[k] = th[pick[k]].tid;
+            for (int i = 0; i < nth; i++) {
+                const cpu_set_t *to = th[i].enc || th[i].d * 5 >= (unsigned long long)win ? &mid : th[i].g == 1 ? &mid : &rest;
+                for (int k = 0; k < np; k++) if (pick[k] == i) to = &one[k];
+                cpu_set_t cur;
+                if (!sched_getaffinity(th[i].tid, sizeof cur, &cur) && CPU_EQUAL(&cur, to)) continue;
+                if (!sched_setaffinity(th[i].tid, sizeof *to, to)) placed++;
+            }
+            if (changed) {
+                char b[300]; int o = snprintf(b, sizeof b, "[nxlaunch] thread placement: busiest first:");
+                for (int k = 0; k < np && o < (int)sizeof b; k++)
+                    o += snprintf(b + o, sizeof b - o, "%s '%s' (%.0f %% of a core) alone on a fast core", k ? "," : "", th[pick[k]].name, th[pick[k]].d * 100.0 / (double)win);
+                fprintf(stderr, "%s
+", b);
+            }
+            return placed;
+        }
+        d = opendir("/proc/self/task"); if (!d) return 0;
+    }
     while ((e = readdir(d))) {
         int tid = atoi(e->d_name); if (tid <= 0) continue;
         char path[64], name[32] = ""; snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid);
