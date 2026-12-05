@@ -81,8 +81,8 @@ def main():
             outputs['build'] = 'true'
             outputs['why'] = f'{tag} is new here' if had is None else f'{tag} again ({"a draft here" if had.get("draft") else "forced"})'
             body = (r.get('body') or '').rstrip()
-            line = (f'**Stretch build:** this is Peanuts Native {text(v)} with Companion ratio included (Settings › Screens › Companion ratio, '
-                    'Stretch to screen by default). Everything else is upstream\'s release, unchanged.')
+            line = (f"**Peanuts Native DUO:** this is Peanuts Native {text(v)} with the DUO changes (Companion ratio with Stretch and Rearrange, "
+                    "Export and Import settings). Everything else is the upstream release, unchanged.")
             with open(os.path.join(out, 'notes.md'), 'w', encoding='utf-8') as f:
                 f.write(f'{body}\n\n---\n\n{line}\n\n{MARK}\n')
     with open(os.environ.get('GITHUB_OUTPUT', os.path.join(out, 'outputs.txt')), 'a', encoding='utf-8') as f:
