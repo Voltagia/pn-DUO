@@ -643,7 +643,11 @@ DM_XBOX_LABELS	developer	Input			text			both
 DM_ZBIC_LIB	developer	Diagnostics			text			both						
 NXIMPORT_THREADS	developer	Performance			text			both						
 NX_DEBUG	developer	Diagnostics			text			both						
+PN_ADPF_GUEST	developer	Graphics			text			both						
 PN_BUILD_ID	developer	Diagnostics			text			both						
+PN_COMPANION_RATIO	developer	Game			text			both						
 PN_GPU_FLOOR_BEAT	developer	Graphics			text			both						
 PN_GPU_FLOOR_BEAT_MS	developer	Graphics			text			both						
+PN_PIN_MODE	developer	Graphics			text			both						
 PN_SHADERWATCH	developer	Graphics			text		off	both						
+PN_THREADS_LOG	developer	Graphics			text			both						
