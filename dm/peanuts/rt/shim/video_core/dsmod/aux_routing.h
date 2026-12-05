@@ -228,6 +228,11 @@ enum class NoCompanion : u32 {
 struct SecondScreenOptions {
     static inline std::atomic<u32> companion_ratio{static_cast<u32>(CompanionRatio::Fit)};
     static inline std::atomic<u32> no_companion{static_cast<u32>(NoCompanion::Icon)};
+    /// Peanuts' Companion ratio "Rearrange": the mod runtime lays a page out again for a second
+    /// screen wider than the page (Core::Mods::Rearrange, mod_rearrange.h) instead of leaving bars
+    /// at its sides. The page then has the screen's own shape, so it is drawn and touched as with
+    /// Fit (companion_ratio stays Fit while this is on).
+    static inline std::atomic<bool> companion_rearrange{false};
 
     static CompanionRatio Ratio() {
         return companion_ratio.load(std::memory_order_relaxed) ==
