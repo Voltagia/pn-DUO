@@ -1,4 +1,4 @@
-# Peanuts Native Stretch: the personal build
+# Peanuts Native DUO: the personal build
 
 This fork follows every Peanuts Native release (igawa6/peanuts-native) with a build of it that includes Companion ratio, set to
 **Stretch to screen** by default. A companion made for the AYN Thor's almost square bottom screen (1240 x 1080) then fills a 4:3 bottom
@@ -85,7 +85,7 @@ lost, and you can go back to it at any time.
 
 1. On the Duo, allow installing from your browser or file manager: Android asks when you open the APK.
 2. Download `PeanutsNative-<version>-stretch.apk` from your fork's release and open it. Or, from a computer: `adb install <apk>`.
-3. Open **Peanuts Native Stretch** once and go through its setup. It points at the same game folders: your dumps and `.nup` files are
+3. Open **Peanuts Native DUO** once and go through its setup. It points at the same game folders: your dumps and `.nup` files are
    shared, not copied.
 4. Bring your built games over. The Stretch build has its own storage (`Android/data/dev.nxnative.android.peanutsstretch`). Pick one way:
    - **In the apps, per game:** in the official app, hold the game's cover › **Storage** › **Export pack…**. In the Stretch app, open
@@ -106,5 +106,5 @@ lost, and you can go back to it at any time.
 
 ## Switching back to the official app
 
-The official app was never removed. Use it again, and uninstall Peanuts Native Stretch when you no longer need it. Back up its saves
+The official app was never removed. Use it again, and uninstall Peanuts Native DUO when you no longer need it. Back up its saves
 first (Saves › Back up saves): uninstalling removes its storage, including its built games.
