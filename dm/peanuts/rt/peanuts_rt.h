@@ -207,8 +207,9 @@ void pn_rt_set_panel(PnRt* rt, uint32_t w, uint32_t h);
 void pn_rt_set_companions_disabled(int disabled);
 
 /// How a page whose shape differs from the second screen's is drawn there, so touches map the way the page is shown: 0 Fit (the
-/// page's own shape, centred; the default), 1 Stretch (the whole screen). The frontend draws the page and tells the runtime which
-/// of the two it used, before the first frame and again whenever it changes. Any other value means Fit. Process-wide, any thread.
+/// page's own shape, centred; the default), 1 Stretch (the whole screen), 2 Rearrange (the runtime lays the page out again in the
+/// screen's own shape, mods/mod_rearrange.h; then drawn as Fit). The frontend draws the page and tells the runtime which it used,
+/// before the first frame and again whenever it changes. Any other value means Fit. Process-wide, any thread.
 void pn_rt_set_companion_ratio(int ratio);
 
 /// Whether the second screen shows the page (the runtime's "__aux_present"; 1 after pn_rt_create). Hidden, a tick skips the

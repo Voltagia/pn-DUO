@@ -1529,6 +1529,26 @@ private:
     /// direction). Module state, current_page and everything else about the package are
     /// untouched -- only widget and scroll-region geometry moves.
     void ApplyCanvasVariant(bool alt); // mod_redraw.cpp
+    /// Companion ratio's Rearrange (mod_rearrange.h): the canvas width every page is laid out for
+    /// now (0 = as authored), the debounced width asked for (same debounce as canvas_alt), and the
+    /// authored geometry it changed, per page and widget / scroll region, to put back. Forgotten on
+    /// every (re)load (ReloadManifest): a freshly parsed manifest is the authored layout.
+    u32 rearrange_w{0};
+    u32 rearrange_pending_w{0};
+    std::chrono::steady_clock::time_point rearrange_pending_since{};
+    struct RearrangeSaved {
+        std::vector<std::vector<std::array<s32, 4>>> rects;
+        std::vector<std::vector<s32>> repeat_dx;
+        std::vector<std::vector<std::array<s32, 4>>> regions;
+    } rearrange_saved;
+    /// Follows SecondScreenOptions::companion_rearrange and the pane's shape for the manifest's
+    /// default canvas (never while canvas_alt is active); returns the canvas width to draw.
+    u32 UpdateRearrange(u32 panel_w, u32 panel_h, u32 canvas_w, u32 canvas_h); // mod_redraw.cpp
+    /// Lays every page out for a new_w wide canvas (0 = the authored layout back).
+    void RearrangePages(u32 new_w); // mod_redraw.cpp
+    /// The caches a page's geometry changing under the open page invalidates (ApplyCanvasVariant's
+    /// own reset, shared with RearrangePages).
+    void InvalidatePageGeometry(); // mod_redraw.cpp
     void UpdateHeldButtons();                      // mod_actions.cpp
     void PublishUi(const StateSnapshot& snapshot); // mod_redraw.cpp
     /// GPU-composite publish: hand the renderer a quad display list plus up to three source

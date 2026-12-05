@@ -1,5 +1,5 @@
 """Companion ratio (Settings, Screens, Companion ratio, and a game's own choice): a companion page of another shape than the second screen is drawn there with
-Fit or Stretch, and the runtime maps touches the same way. The rules on the JVM (CompanionRatioJvmTest), and the hooks that keep the launcher's picture, the
+Fit or Stretch, or laid out again by the runtime in the screen's shape (Rearrange), and the runtime maps touches the same way. The rules on the JVM (CompanionRatioJvmTest), and the hooks that keep the launcher's picture, the
 CRT filter's rect and the runtime's touch mapping in step."""
 from pathlib import Path
 import re
@@ -45,13 +45,14 @@ class Rules(unittest.TestCase):
         h = read('dm/peanuts/rt/shim/video_core/dsmod/aux_routing.h')
         self.assertRegex(h, r'Fit = 0,')
         self.assertRegex(h, r'Stretch = 1,')
-        self.assertIn('public static final int FIT = 0, STRETCH = 1;', read('android/app/src/main/java/dev/peanuts/CompanionRatio.java'))
+        self.assertIn('public static final int FIT = 0, STRETCH = 1, REARRANGE = 2;', read('android/app/src/main/java/dev/peanuts/CompanionRatio.java'))
 
 
 class Native(unittest.TestCase):
     def test_runtime_setter_stores_the_option(self):
         src = body(read('dm/peanuts/rt/peanuts_rt.cpp'), 'void pn_rt_set_companion_ratio(int ratio) {')
         self.assertIn('SecondScreenOptions::companion_ratio.store', src)
+        self.assertIn('SecondScreenOptions::companion_rearrange.store(ratio == 2', src)
         self.assertIn('void pn_rt_set_companion_ratio(int ratio);', read('dm/peanuts/rt/peanuts_rt.h'))
 
     def test_inline_stays_fit(self):
@@ -60,7 +61,8 @@ class Native(unittest.TestCase):
 
     def test_host_hook_and_launch_environment(self):
         c = read('dm/peanuts/peanuts.c')
-        self.assertIn('void nxhost_peanuts_companion_ratio(int ratio) { pn_rt_set_companion_ratio(', c)
+        self.assertIn('void nxhost_peanuts_companion_ratio(int ratio) { pn_rt_set_companion_ratio(ratio == 1 || ratio == 2 ? ratio : 0); }', c)
+        self.assertIn('!strcmp(e, "rearrange") ? 2', c)
         start = c[c.index('static void rt_start(void) {'):]
         # Set from the launch environment before the package is looked for, so before the runtime's first frame
         self.assertLess(start.index('getenv("PN_COMPANION_RATIO")'), start.index('rt_find_package(dir'))
@@ -104,8 +106,44 @@ class Page(unittest.TestCase):
 
     def test_launch_environment(self):
         env = body(read('android/app/src/main/java/dev/peanuts/Companion.java'), 'public static void env(')
-        self.assertIn('env.add("PN_COMPANION_RATIO=stretch")', env)
+        self.assertIn('env.add("PN_COMPANION_RATIO=" + CompanionRatio.value(ratio))', env)
         self.assertIn('hasSecondDisplay(c)', env)
+
+
+class Rearrange(unittest.TestCase):
+    RT = 'dm/peanuts/rt/mods/'
+
+    def test_rules_are_tested(self):
+        # The pure rules (mod_rearrange.h) have their own C++ test, run by ctest with the other host tests
+        cm = read('dm/peanuts/rt/CMakeLists.txt')
+        self.assertIn('add_executable(rearrange_test test/rearrange_test.cpp)', cm)
+        self.assertIn('add_test(NAME rearrange_test COMMAND rearrange_test)', cm)
+
+    def test_only_the_default_canvas(self):
+        # Rearrange lays out the manifest's default canvas only: a package's own canvas_alt is put back to the authored rects before its swap
+        red = read(self.RT + 'mod_redraw.cpp')
+        swap = red[red.index('void ModRuntime::ApplyCanvasVariant(bool alt) {'):]
+        self.assertLess(swap.index('RearrangePages(0);'), swap.index('std::swap(widget.rect, *widget.rect_alt);'))
+        sel = red[red.index('CanvasChoice ModRuntime::SelectCanvas('):red.index('void ModRuntime::ApplyCanvasVariant(bool alt) {')]
+        self.assertEqual(sel.count('UpdateRearrange(panel_w, panel_h, w, h)'), 2)
+        self.assertIn('return CanvasChoice{manifest.canvas_alt_w, manifest.canvas_alt_h, true};', sel)
+
+    def test_reload_forgets_it(self):
+        man = read(self.RT + 'mod_manifest.cpp')
+        for s in ('rearrange_w = 0;', 'rearrange_saved = {};', 'rearrange_pending_since = {};'):
+            self.assertIn(s, man)
+
+    def test_bound_positions_follow_their_column(self):
+        # Every live x of an x_bind widget goes through ResolveBindX, which applies the page's column map
+        for f, n in (('mod_ui_expand.cpp', 1), ('mod_nav.cpp', 0), ('mod_redraw.cpp', 0)):   # 1: ResolveBindX's own
+            self.assertEqual(len(re.findall(r'ResolveBindOffset\(\w+\.rect\[0\]', read(self.RT + f))), n, f)
+        self.assertIn('return widget.x_spread ? widget.x_spread->Map(x) : x;', read(self.RT + 'mod_ui_expand.cpp'))
+
+    def test_drawn_as_fit(self):
+        # The rearranged page has the screen's shape: the launcher draws it FIT_CENTER and the runtime maps touches as Fit
+        page = read('android/app/src/main/java/dev/peanuts/CompanionPage.java')
+        self.assertIn('return ratio == CompanionRatio.STRETCH ? ImageView.ScaleType.FIT_XY : ImageView.ScaleType.FIT_CENTER;', page)
+        self.assertIn('const auto value = ratio == 1 ? CompanionRatio::Stretch : CompanionRatio::Fit;', read('dm/peanuts/rt/peanuts_rt.cpp'))
 
 
 class Settings(unittest.TestCase):

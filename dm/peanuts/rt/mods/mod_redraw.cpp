@@ -42,6 +42,7 @@
 #include "common/thread.h"
 #include "core/core.h"
 #include "core/mods/mod_font_pages.h"
+#include "core/mods/mod_rearrange.h"
 #include "core/mods/mod_runtime.h"
 #include "core/mods/mod_view_default.h"
 #include "core/mods/mod_runtime_shared.h"
@@ -722,9 +723,11 @@ CanvasChoice SelectCanvasAspect(u32 panel_w, u32 panel_h, u32 canvas_w, u32 canv
 
 CanvasChoice ModRuntime::SelectCanvas(u32 panel_w, u32 panel_h) {
     if (!manifest.HasCanvasAlt()) {
-        // No canvas_alt declared: always the default canvas, byte-identical to runtime <= 24.
-        return {manifest.canvas_w != 0 ? manifest.canvas_w : panel_w,
-                manifest.canvas_h != 0 ? manifest.canvas_h : panel_h, false};
+        // No canvas_alt declared: always the default canvas, byte-identical to runtime <= 24
+        // (unless Companion ratio's Rearrange lays it out again for a wider pane).
+        const u32 w = manifest.canvas_w != 0 ? manifest.canvas_w : panel_w;
+        const u32 h = manifest.canvas_h != 0 ? manifest.canvas_h : panel_h;
+        return {UpdateRearrange(panel_w, panel_h, w, h), h, false};
     }
     const CanvasChoice raw =
         SelectCanvasAspect(panel_w, panel_h, manifest.canvas_w, manifest.canvas_h,
@@ -744,13 +747,20 @@ CanvasChoice ModRuntime::SelectCanvas(u32 panel_w, u32 panel_h) {
         canvas_alt_active = canvas_alt_pending;
         ApplyCanvasVariant(canvas_alt_active);
     }
-    return canvas_alt_active
-               ? CanvasChoice{manifest.canvas_alt_w, manifest.canvas_alt_h, true}
-               : CanvasChoice{manifest.canvas_w != 0 ? manifest.canvas_w : panel_w,
-                              manifest.canvas_h != 0 ? manifest.canvas_h : panel_h, false};
+    if (canvas_alt_active) {
+        return CanvasChoice{manifest.canvas_alt_w, manifest.canvas_alt_h, true};
+    }
+    const u32 w = manifest.canvas_w != 0 ? manifest.canvas_w : panel_w;
+    const u32 h = manifest.canvas_h != 0 ? manifest.canvas_h : panel_h;
+    return CanvasChoice{UpdateRearrange(panel_w, panel_h, w, h), h, false};
 }
 
 void ModRuntime::ApplyCanvasVariant(bool alt) {
+    // Companion ratio's Rearrange works on the authored default rects: put them back before the
+    // swap (UpdateRearrange lays the default canvas out again once it is the active one).
+    if (rearrange_w != 0) {
+        RearrangePages(0);
+    }
     for (Page& page : manifest.pages) {
         for (Widget& widget : page.widgets) {
             if (widget.rect_alt) {
@@ -795,6 +805,11 @@ void ModRuntime::ApplyCanvasVariant(bool alt) {
             }
         }
     }
+    InvalidatePageGeometry();
+    LOG_INFO(Core, "DSMod: canvas_alt {}", alt ? "on" : "off");
+}
+
+void ModRuntime::InvalidatePageGeometry() {
     // Bugfix (runtime 25, the portrait-canvas pilot): every widget/scroll-region rect on every
     // page just moved under whatever page is currently open, not just the one a future page
     // action switches to -- yet nothing above touches a single one of the caches a PAGE SWITCH
@@ -830,7 +845,205 @@ void ModRuntime::ApplyCanvasVariant(bool alt) {
     // flight for the pre-switch geometry must not be allowed to publish over what gets shown next.
     redraw_dispatch_generation.fetch_add(1, std::memory_order_relaxed);
     redraw_authority_generation.fetch_add(1, std::memory_order_relaxed);
-    LOG_INFO(Core, "DSMod: canvas_alt {}", alt ? "on" : "off");
+}
+
+// ---------------- Companion ratio: Rearrange (mod_rearrange.h) ----------------
+
+namespace {
+
+bool IsText(const Widget& w) {
+    return w.type == WidgetType::Label || w.type == WidgetType::Value;
+}
+
+/// A widget whose picture keeps its look at any width: a filled rect, a 9-slice or tiled picture.
+bool IsPanel(const Widget& w) {
+    return w.type == WidgetType::Rect ||
+           ((w.type == WidgetType::Image || w.type == WidgetType::Bar) && w.fill != ImageFill::Stretch);
+}
+
+/// The columns a widget takes on the canvas, its repeat grid included. Text is placed by its anchor
+/// (rect x) and is as wide as its box or wrap width (0: a point at the anchor).
+std::array<s32, 2> WidgetColumns(const Widget& w) {
+    s32 x0 = w.rect[0];
+    s32 x1 = w.rect[0] + std::max<s32>(0, w.rect[2]);
+    if (IsText(w)) {
+        const s32 e = std::max<s32>({w.rect[2], w.wrap_width, 0});
+        x0 = w.align == 1 ? w.rect[0] - e / 2 : w.align == 2 ? w.rect[0] - e : w.rect[0];
+        x1 = x0 + e;
+    }
+    if (w.repeat > 0 && w.repeat_dx != 0) {
+        const s64 n = std::clamp<s64>(w.repeat_cols > 0 ? w.repeat_cols : w.repeat, 1, 64);
+        const s64 run = (n - 1) * static_cast<s64>(w.repeat_dx);
+        if (run > 0) {
+            x1 = static_cast<s32>(std::min<s64>(x1 + run, 1 << 20));
+        } else {
+            x0 = static_cast<s32>(std::max<s64>(x0 + run, -(1 << 20)));
+        }
+    }
+    return {x0, x1};
+}
+
+/// Lays one page out for a new_w wide canvas (mod_rearrange.h's rules). Its x_bind widgets keep the
+/// page's column map and are moved through it as drawn (Widget::x_spread).
+void RearrangePage(Page& page, s32 cw, s32 nw) {
+    using namespace Rearrange;
+    const auto clip = [cw](std::array<s32, 2> c) {
+        return std::array<s32, 2>{std::clamp(c[0], 0, cw), std::clamp(c[1], 0, cw)};
+    };
+    const auto region_of = [&page](const Widget& w) -> const ScrollRegion* {
+        if (w.scroll.empty()) {
+            return nullptr;
+        }
+        for (const ScrollRegion& r : page.scrolls) {
+            if (r.id == w.scroll) {
+                return &r;
+            }
+        }
+        return nullptr;
+    };
+    // 1. The blocks of content: every widget placed on its own (not in a scroll region, not
+    //    placed by a bound value), and every scroll region, unless it is as wide as the page.
+    std::vector<std::array<s32, 2>> spans;
+    for (const Widget& w : page.widgets) {
+        if (region_of(w) != nullptr || !w.x_bind.empty()) {
+            continue;
+        }
+        const auto c = clip(WidgetColumns(w));
+        if (c[1] - c[0] > 2 && !IsWide(c[1] - c[0], cw)) {
+            spans.push_back(c);
+        }
+    }
+    for (const ScrollRegion& r : page.scrolls) {
+        const auto c = clip({r.rect[0], r.rect[0] + r.rect[2]});
+        if (c[1] - c[0] > 2 && !IsWide(c[1] - c[0], cw)) {
+            spans.push_back(c);
+        }
+    }
+    auto spread = std::make_shared<const Spread>(PlanSpread(std::move(spans), cw, nw));
+    const s32 extra = nw - cw;
+    // 2. Scroll regions: a block moves with its column; one as wide as the page grows with it.
+    std::vector<s32> region_shift(page.scrolls.size(), 0);
+    for (size_t i = 0; i < page.scrolls.size(); ++i) {
+        auto& rect = page.scrolls[i].rect;
+        const auto c = clip({rect[0], rect[0] + rect[2]});
+        if (IsWide(c[1] - c[0], cw)) {
+            const s32 cx = rect[0] + rect[2] / 2;
+            const s32 x0 = Scale(rect[0], cw, nw);
+            rect[2] = Scale(rect[0] + rect[2], cw, nw) - x0;
+            rect[0] = x0;
+            region_shift[i] = Scale(cx, cw, nw) - cx; // its rows stay centred in it
+        } else {
+            region_shift[i] = spread->Shift(c[0]);
+            rect[0] += region_shift[i];
+        }
+    }
+    // 3. Widgets.
+    for (Widget& w : page.widgets) {
+        if (const ScrollRegion* r = region_of(w)) {
+            w.rect[0] += region_shift[static_cast<size_t>(r - page.scrolls.data())];
+            continue;
+        }
+        if (!w.x_bind.empty()) {
+            w.x_spread = spread; // moved as drawn, where its bound value puts it
+            continue;
+        }
+        if (IsText(w)) {
+            w.rect[0] += spread->Shift(w.rect[0]); // its anchor keeps its place in its column
+            continue;
+        }
+        const auto c = clip(WidgetColumns(w));
+        if (c[1] - c[0] <= 2) {
+            w.rect[0] += spread->Shift(w.rect[0]);
+            continue;
+        }
+        if (IsWide(c[1] - c[0], cw)) {
+            if (w.type == WidgetType::Map || w.pan_zoom) {
+                // A view keeps its size (its pan and zoom are in its own pixels): centred.
+                const s32 cx = w.rect[0] + w.rect[2] / 2;
+                w.rect[0] += Scale(cx, cw, nw) - cx;
+            } else {
+                // A background: scaled with the page, its repeat pitch too.
+                const s32 x0 = Scale(w.rect[0], cw, nw);
+                w.rect[2] = std::max<s32>(0, Scale(w.rect[0] + w.rect[2], cw, nw) - x0);
+                w.rect[0] = x0;
+                w.repeat_dx = Scale(w.repeat_dx, cw, nw);
+            }
+            continue;
+        }
+        const s32 shift = spread->Shift(c[0]);
+        if (IsPanel(w) && w.repeat <= 0 && w.rect[0] <= 0) {
+            w.rect[2] += shift; // a panel flush with the left edge stays flush with it
+        } else if (IsPanel(w) && w.repeat <= 0 && w.rect[0] + w.rect[2] >= cw) {
+            w.rect[0] += shift; // ... or with the right edge
+            w.rect[2] += extra - shift;
+        } else {
+            w.rect[0] += shift;
+        }
+    }
+}
+
+} // namespace
+
+u32 ModRuntime::UpdateRearrange(u32 panel_w, u32 panel_h, u32 canvas_w, u32 canvas_h) {
+    const bool on =
+        VideoCore::DSMod::SecondScreenOptions::companion_rearrange.load(std::memory_order_relaxed);
+    const u32 target = on && manifest.canvas_w != 0
+                           ? Rearrange::RearrangedWidth(panel_w, panel_h, canvas_w, canvas_h)
+                           : 0;
+    const auto now = std::chrono::steady_clock::now();
+    // As SelectCanvas: the first known pane commits at once, a change has to hold for the debounce
+    // (an in-flight resize lays the pages out once, not once per tick).
+    const bool first = rearrange_pending_since == std::chrono::steady_clock::time_point{} &&
+                       panel_w != 0 && panel_h != 0;
+    if (target != rearrange_pending_w || first) {
+        rearrange_pending_w = target;
+        rearrange_pending_since = now;
+    }
+    if (rearrange_pending_w != rearrange_w &&
+        (first || now - rearrange_pending_since >= CanvasAltDebounce)) {
+        RearrangePages(rearrange_pending_w);
+    }
+    return rearrange_w != 0 ? rearrange_w : canvas_w;
+}
+
+void ModRuntime::RearrangePages(u32 new_w) {
+    if (rearrange_w != 0) {
+        // The authored geometry back.
+        for (size_t p = 0; p < manifest.pages.size() && p < rearrange_saved.rects.size(); ++p) {
+            Page& page = manifest.pages[p];
+            for (size_t i = 0; i < page.widgets.size() && i < rearrange_saved.rects[p].size(); ++i) {
+                page.widgets[i].rect = rearrange_saved.rects[p][i];
+                page.widgets[i].repeat_dx = rearrange_saved.repeat_dx[p][i];
+                page.widgets[i].x_spread.reset();
+            }
+            for (size_t i = 0; i < page.scrolls.size() && i < rearrange_saved.regions[p].size(); ++i) {
+                page.scrolls[i].rect = rearrange_saved.regions[p][i];
+            }
+        }
+        rearrange_saved = {};
+        rearrange_w = 0;
+    }
+    const s32 cw = static_cast<s32>(manifest.canvas_w);
+    if (new_w != 0 && cw > 0 && static_cast<s32>(new_w) > cw) {
+        rearrange_saved.rects.resize(manifest.pages.size());
+        rearrange_saved.repeat_dx.resize(manifest.pages.size());
+        rearrange_saved.regions.resize(manifest.pages.size());
+        for (size_t p = 0; p < manifest.pages.size(); ++p) {
+            Page& page = manifest.pages[p];
+            for (const Widget& w : page.widgets) {
+                rearrange_saved.rects[p].push_back(w.rect);
+                rearrange_saved.repeat_dx[p].push_back(w.repeat_dx);
+            }
+            for (const ScrollRegion& r : page.scrolls) {
+                rearrange_saved.regions[p].push_back(r.rect);
+            }
+            RearrangePage(page, cw, static_cast<s32>(new_w));
+        }
+        rearrange_w = new_w;
+    }
+    InvalidatePageGeometry();
+    LOG_INFO(Core, "DSMod: rearrange {}", rearrange_w != 0 ? std::format("{} px wide", rearrange_w)
+                                                           : std::string{"off"});
 }
 
 void ModRuntime::PublishUi(const StateSnapshot& snapshot) {
@@ -2185,7 +2398,7 @@ std::array<s32, 4> WidgetEffectiveRect(const Widget& w, u32 canvas_w, u32 canvas
     std::array<s32, 4> r = w.rect;
     // `expanded`: an ExpandWidgets element, whose rect already carries its x_bind/y_bind offset.
     if (!expanded && !(w.x_bind.empty() && w.y_bind.empty()) && !WidgetHidden(w, snapshot)) {
-        r = {ResolveBindOffset(w.rect[0], w.x_bind, w.x_scale, snapshot),
+        r = {ResolveBindX(w, snapshot),
              ResolveBindOffset(w.rect[1], w.y_bind, w.y_scale, snapshot), w.rect[2], w.rect[3]};
     }
     // Unsized text (Label/Value with w == 0) is anchored at rect x: left-aligned text grows right,
@@ -2212,7 +2425,7 @@ std::array<s32, 4> WidgetEffectiveRect(const Widget& w, u32 canvas_w, u32 canvas
         const bool moved =
             !expanded && !(w.x_bind.empty() && w.y_bind.empty()) && !WidgetHidden(w, snapshot);
         const s32 tx =
-            moved ? ResolveBindOffset(w.rect[0], w.x_bind, w.x_scale, snapshot) : w.rect[0];
+            moved ? ResolveBindX(w, snapshot) : w.rect[0];
         const s32 ty =
             moved ? ResolveBindOffset(w.rect[1], w.y_bind, w.y_scale, snapshot) : w.rect[1];
         const auto t = WidgetPaintBounds(w, tx, ty, w.rect[2], w.rect[3], snapshot, manifest, font,

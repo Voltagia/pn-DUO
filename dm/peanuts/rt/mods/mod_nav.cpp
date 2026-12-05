@@ -380,7 +380,7 @@ std::vector<Nav::Candidate> NavCandidates(const Page& page, const StateSnapshot&
         const Widget& source = page.widgets[si];
         if (source.repeat <= 0) {
             Widget w = source;
-            w.rect[0] = ResolveBindOffset(source.rect[0], source.x_bind, source.x_scale, snapshot);
+            w.rect[0] = ResolveBindX(source, snapshot);
             w.rect[1] = ResolveBindOffset(source.rect[1], source.y_bind, source.y_scale, snapshot);
             ApplyAutoWidth(w, snapshot); // auto_w: focus and tap the box as drawn
             expanded.push_back(std::move(w));
