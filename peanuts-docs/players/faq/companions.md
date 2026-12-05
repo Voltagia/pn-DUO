@@ -251,9 +251,9 @@ next four-finger tap shows it again. When nothing of the app's is there, the tap
 Yes. Most companions are made for the AYN Thor's almost square bottom screen (1240 x 1080). On a second screen of another shape, such as a 4:3 one, the companion keeps its shape and the rest is filled with its background.
 
 1. Open Settings › Screens › **Companion ratio**.
-2. Pick **Stretch to screen**. **Fit (keep shape)** brings back the bars.
+2. Pick **Stretch to screen**, or **Rearrange for the screen**. **Fit (keep shape)** brings back the bars.
 
-What you should see: the companion fills the whole second screen, also in a game that is already running once you are back in it, and a tap lands on what you tap. To choose for one game only, hold its cover, open the **Game** tab and tap **Companion ratio** in the **Companion** section; **Use global setting** follows Settings again. A companion beside the game, over it or on a TV always keeps its shape.
+What you should see: the companion fills the whole second screen, also in a game that is already running once you are back in it, and a tap lands on what you tap. **Stretch to screen** widens everything on the page. **Rearrange for the screen** keeps every part of the page at its own size and moves the parts apart instead: the page's background widens, and the columns of a page that has some (a list beside a picture) spread over the extra width. A page whose parts fill its whole width is centred. To choose for one game only, hold its cover, open the **Game** tab and tap **Companion ratio** in the **Companion** section; **Use global setting** follows Settings again. A companion beside the game, over it or on a TV always keeps its shape.
 
 ## When it does not work
 

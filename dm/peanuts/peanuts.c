@@ -787,10 +787,10 @@ static void rt_start(void) {
           atomic_store(&g_rt_state, 2);
           return;
       } }
-    // How the launcher draws the page (PN_COMPANION_RATIO=stretch from the launcher: Settings, Screens, Companion ratio), before the runtime's first frame. The page
-    // tells it again when it shows (nxhost_peanuts_companion_ratio), and that call wins
+    // How the launcher draws the page (PN_COMPANION_RATIO=stretch or rearrange from the launcher: Settings, Screens, Companion ratio), before the runtime's first
+    // frame. The page tells it again when it shows (nxhost_peanuts_companion_ratio), and that call wins
     { const char *e = getenv("PN_COMPANION_RATIO");
-      pn_rt_set_companion_ratio(e && !strcmp(e, "stretch") ? 1 : 0); }
+      pn_rt_set_companion_ratio(e && !strcmp(e, "stretch") ? 1 : e && !strcmp(e, "rearrange") ? 2 : 0); }
     if (!rt_find_package(dir, sizeof dir, &title)) {
         __android_log_print(ANDROID_LOG_INFO, "peanuts", "no companion package beside %s", dm_module_dir());
         atomic_store(&g_rt_state, 2);
@@ -1006,8 +1006,9 @@ void nxhost_peanuts_panel(int w, int h) {
 
 // The page's window is shown (1) or gone (0), told by the launcher (dev.peanuts.CompanionPresentation onStart / onStop, dev.peanuts.Companion away / back). The tick
 // thread puts it together with the window's polls and tells the runtime (rt_thread); a finger that was down when the window went is released then
-// How the page is drawn (Fit 0, Stretch 1), from the launcher with the page's size. Stored process-wide by the runtime, also before it starts (peanuts.h)
-void nxhost_peanuts_companion_ratio(int ratio) { pn_rt_set_companion_ratio(ratio == 1 ? 1 : 0); }
+// How the page is drawn (Fit 0, Stretch 1, Rearrange 2: laid out again in the screen's shape), from the launcher with the page's size. Stored process-wide by the
+// runtime, also before it starts (peanuts.h)
+void nxhost_peanuts_companion_ratio(int ratio) { pn_rt_set_companion_ratio(ratio == 1 || ratio == 2 ? ratio : 0); }
 
 void nxhost_peanuts_present(int shown) { atomic_store(&g_present_told, shown != 0); }   // taken up by the tick thread at its next tick (within 17 ms; after a pause, at the first tick)
 
