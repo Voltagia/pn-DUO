@@ -224,6 +224,11 @@ public final class LibrarySettings {
                 .toggle(a, PeanutsPrefs.betaUpdates(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.betaUpdates(a, on); UpdatePage.betaChanged(a, on); });
         beta.view.setOnClickListener(v -> beta.toggle.toggle());
         card.addView(beta.view);
+        // PEANUTS STRETCH: the app's settings to a file and back (dev.peanuts.settings.SettingsBackup; SettingsSections puts the rows under App › Backup)
+        card.addView(new PUi.Setting(a, "", "Export settings", Haptics.on(Haptics.Word.TICK, v -> dev.peanuts.settings.SettingsBackup.start(a, false))).chevron(a)
+                .value("Save the app's and every game's settings to a file").view);
+        card.addView(new PUi.Setting(a, "", "Import settings", Haptics.on(Haptics.Word.TICK, v -> dev.peanuts.settings.SettingsBackup.start(a, true))).chevron(a)
+                .value("Put settings from an exported file in place, then start again").view);
         // Build kits (dev.peanuts.build.Kits, PnkFeedClient; SettingsSections puts the row under App › Updates):
         // always show Build kits for the .pnk feed and local imports, while keeping Mod kits intact on bundled builds
         if (dev.peanuts.build.Kits.remote()) card.addView(KitsUi.row(a));
