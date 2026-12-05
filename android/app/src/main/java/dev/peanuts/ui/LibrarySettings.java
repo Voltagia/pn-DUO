@@ -177,7 +177,7 @@ public final class LibrarySettings {
         if (dev.peanuts.Companion.hasSecondDisplay(a)) {
             ratioRow = new PUi.Setting(a, "📐", "Companion ratio", v -> {
                 int now = dev.peanuts.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.CompanionRatio.GLOBAL);
-                String[] choices = {dev.peanuts.CompanionRatio.label(dev.peanuts.CompanionRatio.FIT), dev.peanuts.CompanionRatio.label(dev.peanuts.CompanionRatio.STRETCH)};
+                String[] choices = dev.peanuts.CompanionRatio.labels();
                 new AlertDialog.Builder(a).setTitle("Companion ratio").setSingleChoiceItems(choices, now, (d, w) -> {
                     Feel.picked(d);
                     PeanutsPrefs.companionRatio(a, w);
@@ -342,9 +342,8 @@ public final class LibrarySettings {
                     : PeanutsPrefs.tvCompanion(a) ? "On: while you play on this device, a connected TV or monitor shows the companion."
                     : "Off: the companion stays on this device.");
         }
-        if (ratioRow != null) ratioRow.value(dev.peanuts.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.CompanionRatio.GLOBAL) == dev.peanuts.CompanionRatio.STRETCH
-                ? "Stretch to screen: a companion fills the second screen, also when it was made for another shape. A game's Companion section can choose for that game."
-                : "Fit (keep shape): a companion keeps its shape, with bars at its sides where the second screen's shape differs. A game's Companion section can choose for that game.");
+        if (ratioRow != null) ratioRow.value(dev.peanuts.CompanionRatio.describe(dev.peanuts.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.CompanionRatio.GLOBAL))
+                + " A game's Companion section can choose for that game.");
         if (gamesRow != null) {
             boolean on = PeanutsPrefs.bottomScreen(a);
             gamesRow.view.setAlpha(on ? 1f : 0.5f);

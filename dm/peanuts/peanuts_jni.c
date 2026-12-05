@@ -74,7 +74,7 @@ JNIEXPORT void JNICALL Java_dev_peanuts_Bridge_present(JNIEnv *env, jclass cls, 
     if (nxhost_peanuts_present) nxhost_peanuts_present(shown ? 1 : 0);
 }
 
-// How the page is drawn on the screen it last told the size of (CompanionPage): 0 Fit, 1 Stretch. The runtime maps touches the same way (peanuts.h)
+// How the page is drawn on the screen it last told the size of (CompanionPage): 0 Fit, 1 Stretch, 2 Rearrange. The runtime maps touches the same way (peanuts.h)
 JNIEXPORT void JNICALL Java_dev_peanuts_Bridge_companionRatio(JNIEnv *env, jclass cls, jint ratio) {
     (void)env; (void)cls;
     if (nxhost_peanuts_companion_ratio) nxhost_peanuts_companion_ratio(ratio);

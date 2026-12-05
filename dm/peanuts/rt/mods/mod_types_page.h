@@ -295,6 +295,10 @@ struct MapWidgetExtras {
     }
 };
 
+namespace Rearrange {
+struct Spread; // mod_rearrange.h
+}
+
 struct Widget {
     WidgetType type{WidgetType::Label};
     std::array<s32, 4> rect{}; ///< x, y, w, h in canvas pixels
@@ -593,6 +597,10 @@ struct Widget {
     /// ellipsis / DrawTextBlock (mod_ui.cpp) all read `wrap_width` itself, so nothing downstream
     /// needs its own canvas_alt awareness -- the swap alone is the whole effect, same as rect_alt.
     std::optional<s32> wrap_width_alt;
+    /// Companion ratio's Rearrange (mod_rearrange.h, never parsed): set on an x_bind widget while
+    /// the pages are rearranged for a wider screen. Its live x (rect x + the bound value, which may
+    /// be a whole canvas position) is moved through this map as drawn (ResolveBindX, mod_ui.h).
+    std::shared_ptr<const Rearrange::Spread> x_spread;
 };
 
 /// A drag-to-scroll list region on a page (page "scrolls", or a widget's inline "scroll" object).

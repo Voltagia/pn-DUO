@@ -689,6 +689,9 @@ std::array<s32, 4> ScrollBarThumbX(const ScrollRegion& region, const ScrollMetri
 /// see mod_redraw.cpp's WidgetEffectiveRect for the full explanation).
 s32 ResolveBindOffset(s32 base, const std::string& bind, float scale,
                       const StateSnapshot& snapshot);
+/// A widget's live x: ResolveBindOffset on its x_bind, then, while the pages are rearranged for a
+/// wider screen (Companion ratio's Rearrange), moved with the column it lands in (Widget::x_spread).
+s32 ResolveBindX(const Widget& widget, const StateSnapshot& snapshot);
 /// The shared visibility rule used by drawing, taps, and gesture targeting (need / hide gates and
 /// the "anim" gate).
 bool WidgetHidden(const Widget& widget, const StateSnapshot& snapshot);
