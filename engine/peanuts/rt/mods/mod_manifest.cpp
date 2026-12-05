@@ -2943,6 +2943,11 @@ void ModRuntime::ReloadManifest() {
         // SelectCanvas re-derives and re-applies it from scratch (mod_redraw.cpp).
         canvas_alt_active = false;
         canvas_alt_pending = false;
+        // Companion ratio's Rearrange: the same, for the layout it last made (mod_redraw.cpp).
+        rearrange_w = 0;
+        rearrange_pending_w = 0;
+        rearrange_pending_since = {};
+        rearrange_saved = {};
         derived_order_list = nullptr;
         shared_page.reset();
         if (!mj->contains("nav")) {

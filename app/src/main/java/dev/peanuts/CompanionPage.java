@@ -208,7 +208,7 @@ final class CompanionPage {
         try { Bridge.companionRatio(ratio); } catch (UnsatisfiedLinkError ignored) { }
     }
 
-    /** How this page is drawn now (CompanionRatio.FIT or STRETCH): Fit everywhere but on the device's own second screen */
+    /** How this page is drawn now (CompanionRatio.FIT, STRETCH or REARRANGE): Fit everywhere but on the device's own second screen */
     private int ratio = CompanionRatio.FIT;
     private long ratioReadAt;
     private static final long RATIO_READ_MS = 1000;   // the setting is changed in the launcher's process: read again about once a second while the page shows
