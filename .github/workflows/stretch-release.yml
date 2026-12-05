@@ -47,7 +47,7 @@ defaults:
 env:
   UPSTREAM: igawa6/peanuts-native
   APP_ID_SUFFIX: peanutsstretch            # the application ID is dev.nxnative.android.<this>: installs beside the official app
-  APP_LABEL: Peanuts Native Stretch
+  APP_LABEL: Peanuts Native DUO
   NDK_VERSION: 28.2.13676358               # android/app/build.gradle's ndkVersion
 
 jobs:
@@ -304,7 +304,7 @@ jobs:
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
           [ "$DRY_RUN" = true ] && flags+=(--draft)
           gh release create "$TAG" "$RUNNER_TEMP/release/PeanutsNative-$VERSION-stretch.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Peanuts Native $VERSION (stretch)" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+            --title "Peanuts Native DUO $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
           echo "Published $TAG$([ "$DRY_RUN" = true ] && echo ' as a draft')" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Tell when upstream has an equivalent setting
@@ -316,7 +316,7 @@ jobs:
           { echo "Upstream's $TAG names a companion ratio in its launcher or host hook, or already holds every commit of companion-ratio."; echo
             [ -f "$RUNNER_TEMP/equivalent.txt" ] && { echo '```'; cat "$RUNNER_TEMP/equivalent.txt"; echo '```'; echo; }
             echo "If it does what Stretch does here, you can switch back to the official Peanuts Native app: it is installed beside this one (another application ID), so"
-            echo "pick Stretch in its Settings › Screens, check a companion on the second screen, then uninstall Peanuts Native Stretch (back up its saves first: a game's Saves tab › Back up saves)."
+            echo "pick Stretch in its Settings › Screens, check a companion on the second screen, then uninstall Peanuts Native DUO (back up its saves first: a game's Saves tab › Back up saves)."
             echo "This build was still published as usual."
           } > "$RUNNER_TEMP/notice.md"
           n=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"$title\" in:title" --json number --jq '.[0].number')
