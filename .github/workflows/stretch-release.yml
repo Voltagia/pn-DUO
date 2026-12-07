@@ -275,7 +275,7 @@ jobs:
           grep -q "versionName='$VERSION'" "$RUNNER_TEMP/badging.txt"
           "$bt/apksigner" verify --print-certs "$apk" | grep -i 'SHA-256' | head -1 >> "$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/release"
-          cp "$apk" "$RUNNER_TEMP/release/PeanutsNative-$VERSION-stretch.apk"
+          cp "$apk" "$RUNNER_TEMP/release/PeanutsNative-$VERSION-DUO.apk"
           # The notes are upstream's, with upstream's APK digest and signing certificate: say this build's own, which are the ones to check
           sha=$(sha256sum "$apk" | cut -d' ' -f1)
           cert=$("$bt/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
@@ -284,7 +284,7 @@ jobs:
             echo
             echo "The SHA-256 lines above are upstream's APK. This build's own:"
             echo
-            echo "- PeanutsNative-$VERSION-stretch.apk SHA-256: \`$sha\`"
+            echo "- PeanutsNative-$VERSION-DUO.apk SHA-256: \`$sha\`"
             echo "- Signing certificate SHA-256: \`$cert\` (this fork's key, not upstream's)"
           } >> "$RUNNER_TEMP/notes.md"
 
@@ -309,7 +309,7 @@ jobs:
           flags=()
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
           [ "$DRY_RUN" = true ] && flags+=(--draft)
-          gh release create "$TAG" "$RUNNER_TEMP/release/PeanutsNative-$VERSION-stretch.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
+          gh release create "$TAG" "$RUNNER_TEMP/release/PeanutsNative-$VERSION-DUO.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Peanuts Native DUO $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
           echo "Published $TAG$([ "$DRY_RUN" = true ] && echo ' as a draft')" >> "$GITHUB_STEP_SUMMARY"
 
