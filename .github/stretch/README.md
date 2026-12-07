@@ -33,7 +33,7 @@ upstream.
    - runs the Peanuts tests (`peanuts.yml`'s checks, plus the update check's tests)
    - builds the packer stage and the signed release APK, and checks its package, version and signer
    - pushes the branches
-   - publishes a release with the same tag, upstream's notes plus one line about Stretch, and one asset, `PeanutsNative-<version>-stretch.apk`
+   - publishes a release with the same tag, upstream's notes plus one line about Stretch, and one asset, `PeanutsNative-<version>-DUO.apk`
 3. A conflict, a failing test or a failed build publishes **nothing**. The workflow then opens an issue (titled "Stretch build: <tag>
    not published") with the conflict or the log, and your installed build stays as it is. To fix it, rebase by hand (the issue says
    how), push, and run the workflow again.
@@ -84,7 +84,7 @@ The Stretch build has its own application ID, so it installs **beside** the offi
 lost, and you can go back to it at any time.
 
 1. On the Duo, allow installing from your browser or file manager: Android asks when you open the APK.
-2. Download `PeanutsNative-<version>-stretch.apk` from your fork's release and open it. Or, from a computer: `adb install <apk>`.
+2. Download `PeanutsNative-<version>-DUO.apk` from your fork's release and open it. Or, from a computer: `adb install <apk>`.
 3. Open **Peanuts Native DUO** once and go through its setup. It points at the same game folders: your dumps and `.nup` files are
    shared, not copied.
 4. Bring your built games over. The Stretch build has its own storage (`Android/data/dev.nxnative.android.peanutsstretch`). Pick one way:
