@@ -2,7 +2,7 @@
 # publishes it as a release of this fork, which the Stretch build's own update check reads (-PpnUpdateRepo). Setup: .github/stretch/README.md.
 #
 # For a new upstream release it syncs main to upstream, rebases companion-ratio and then stretch-build onto the release's tag, runs the Peanuts tests,
-# builds and signs the release APK, and publishes it with the same tag and upstream's notes. When a rebase conflicts or a test or the build fails, it
+# builds and signs the release APK, and publishes it with the same tag and this fork's own notes (linking upstream's). When a rebase conflicts or a test or the build fails, it
 # publishes nothing and opens an issue: an update without Companion ratio never reaches the device, and the installed build stays as it is.
 #
 # This file and .github/stretch/ exist only on stretch-build, never on companion-ratio (the upstream pull request). Scheduled runs use the default
@@ -276,13 +276,13 @@ jobs:
           "$bt/apksigner" verify --print-certs "$apk" | grep -i 'SHA-256' | head -1 >> "$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/release"
           cp "$apk" "$RUNNER_TEMP/release/PeanutsNative-$VERSION-DUO.apk"
-          # The notes are upstream's, with upstream's APK digest and signing certificate: say this build's own, which are the ones to check
+          # The notes (pick.py notes()) end with this build's APK digest and signing certificate, the ones to check before installing
           sha=$(sha256sum "$apk" | cut -d' ' -f1)
           cert=$("$bt/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
           [ -n "$cert" ]
           {
             echo
-            echo "The SHA-256 lines above are upstream's APK. This build's own:"
+            echo "## Check the download"
             echo
             echo "- PeanutsNative-$VERSION-DUO.apk SHA-256: \`$sha\`"
             echo "- Signing certificate SHA-256: \`$cert\` (this fork's key, not upstream's)"
