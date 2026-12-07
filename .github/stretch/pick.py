@@ -2,7 +2,7 @@
 
 Reads upstream's and this fork's releases (the GitHub API's JSON lists) and writes, for the workflow:
   $GITHUB_OUTPUT  tag, version, prerelease (true/false), build (true/false), why
-  notes.md        upstream's release notes, then one line saying Companion ratio is included (only when build is true)
+  notes.md        this build's own release notes (notes()): what DUO adds and a link to upstream's notes of the version (only when build is true)
   flags.tsv       <tag> <draft|prerelease|release>: this fork's releases whose state should follow upstream's (withdrawn, or promoted from beta)
 
 The rules are the app's own (android/app/src/main/java/dev/nxnative/android/UpdateCheck.java): a release tag is vX.Y.Z or vX.Y.Z.W, either optionally
@@ -30,6 +30,29 @@ def text(v):
 
 def has_apk(r):
     return any(a.get('name', '').lower().endswith('.apk') for a in r.get('assets') or [])
+
+
+def notes(v, upstream_url):
+    """The release's notes, which the app also shows as its changelog: this fork's own, not a copy of upstream's (the workflow adds the APK's digest and signer)"""
+    return f"""**Peanuts Native DUO {v}** is [Peanuts Native {v}]({upstream_url}) rebuilt with the DUO changes. For the games, fixes and features new in this version, see [upstream's release notes]({upstream_url}).
+
+Install it over your current Peanuts Native DUO. Don't uninstall first: that deletes your saves and built games. It installs beside the official Peanuts Native, with its own data.
+
+## What DUO adds
+
+- **Companion ratio:** Fit, Stretch to screen (the default) or Rearrange, for a companion on a second screen of another shape, such as the Retroid Pocket Duo's 4:3 bottom screen. Settings › Screens › Companion ratio, or per game.
+- **Export and Import settings:** Settings › App › Backup.
+- **Use fast cores:** the busiest threads each get a fast core, and the busiest game thread joins the performance hint session.
+- **CPU measurements:** a `[vk] threads` line in the game's log every 5 seconds.
+- **Each DLC pack read on its own** by companions (`aoc<N>:`).
+- **Updates** come from this fork's releases, a few hours after each upstream release.
+
+## GPU driver
+
+[Voltagia/turnip-adreno722-duo](https://github.com/Voltagia/turnip-adreno722-duo) is a Turnip (Mesa) build tuned for the Duo's Adreno 722. Pick it under GPU driver, in Settings or in a game's own settings.
+
+{MARK}
+"""
 
 
 def main():
@@ -80,11 +103,9 @@ def main():
         else:
             outputs['build'] = 'true'
             outputs['why'] = f'{tag} is new here' if had is None else f'{tag} again ({"a draft here" if had.get("draft") else "forced"})'
-            body = (r.get('body') or '').rstrip()
-            line = (f"**Peanuts Native DUO:** this is Peanuts Native {text(v)} with the DUO changes (Companion ratio with Stretch and Rearrange, "
-                    "Export and Import settings). Everything else is the upstream release, unchanged.")
+            url = r.get('html_url') or f"https://github.com/{os.environ.get('UPSTREAM', 'igawa6/peanuts-native')}/releases/tag/{tag}"
             with open(os.path.join(out, 'notes.md'), 'w', encoding='utf-8') as f:
-                f.write(f'{body}\n\n---\n\n{line}\n\n{MARK}\n')
+                f.write(notes(text(v), url))
     with open(os.environ.get('GITHUB_OUTPUT', os.path.join(out, 'outputs.txt')), 'a', encoding='utf-8') as f:
         for k, val in outputs.items():
             f.write(f'{k}={val}\n')
