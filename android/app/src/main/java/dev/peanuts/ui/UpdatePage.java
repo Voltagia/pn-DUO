@@ -44,7 +44,7 @@ public final class UpdatePage extends Activity {
     public static boolean onStart(Activity a, Updates.Source src, boolean available) {
         source = src;
         Updates.onStart(a, src, available && dev.peanuts.PeanutsPrefs.setupDone(a), () -> { Updates.shown(a); open(a); });   // marked before it opens, so a page that fails comes once, not at every start; not over the first-run setup
-        if (Updates.justUpdated(a)) a.getWindow().getDecorView().post(() -> Popups.success(a, "Peanuts Native " + BuildConfig.VERSION_NAME + " is installed. Its changelog is in Settings, App.", "updated"));
+        if (Updates.justUpdated(a)) a.getWindow().getDecorView().post(() -> Popups.success(a, a.getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME + " is installed. Its changelog is in Settings, App.", "updated"));
         return true;
     }
 
@@ -152,7 +152,7 @@ public final class UpdatePage extends Activity {
         root.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         View back = PUi.back(this, v -> finish());
         if (notesOnly) back.setFocusedByDefault(true);   // else a controller starts on the first text and the page has scrolled to it
-        LinearLayout header = PUi.header(this, back, notesOnly ? "Changelog" : "Update", notesOnly ? "Peanuts Native " + BuildConfig.VERSION_NAME : null, null);
+        LinearLayout header = PUi.header(this, back, notesOnly ? "Changelog" : "Update", notesOnly ? getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME : null, null);
         TextView whats = PUi.section(this, "What's new");
         notes = PUi.card(this);
         int p = PUi.dp(this, 10);
@@ -267,7 +267,7 @@ public final class UpdatePage extends Activity {
         if (!sig.equals(shown)) { shown = sig; state(o, p); }
         numbers();
         if (headTitle != null && !wide) {
-            headTitle.setText(o == null ? "Peanuts Native " + BuildConfig.VERSION_NAME : "Version " + version(o));
+            headTitle.setText(o == null ? getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME : "Version " + version(o));
             headLine.setText(o == null ? "" : facts(o));
             headLine.setVisibility(o == null ? View.GONE : View.VISIBLE);
         }
