@@ -42,7 +42,7 @@ drivers and the guides. For those, see [upstream's README](https://github.com/ig
 
 ## Download
 
-Get `PeanutsNative-<version>-stretch.apk` from [Releases](https://github.com/Voltagia/pn-DUO/releases). Each release's notes
+Get `PeanutsNative-<version>-DUO.apk` from [Releases](https://github.com/Voltagia/pn-DUO/releases). Each release's notes
 list the APK's SHA-256 digest and its signing certificate, so you can check the file before you install it.
 
 The app installs as `dev.nxnative.android.peanutsstretch`, next to the official Peanuts Native, with its own data. Your games,
