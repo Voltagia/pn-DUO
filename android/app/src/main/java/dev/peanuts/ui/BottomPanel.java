@@ -278,7 +278,7 @@ public final class BottomPanel extends Presentation {
         LinearLayout col = column(c);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
         col.addView(Themes.badge(c, wide ? 128 : 96));   // the app's mark in the chosen theme
-        TextView t = PUi.title(c, "Peanuts Native");
+        TextView t = PUi.title(c, c.getString(R.string.app_name));
         t.setGravity(Gravity.CENTER);
         PUi.add(col, t, 16, PUi.wrap());
         String id = BuildConfig.NX_PEANUTS_ID;
