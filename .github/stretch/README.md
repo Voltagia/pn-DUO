@@ -33,7 +33,7 @@ upstream.
    - runs the Peanuts tests (`peanuts.yml`'s checks, plus the update check's tests)
    - builds the packer stage and the signed release APK, and checks its package, version and signer
    - pushes the branches
-   - publishes a release with the same tag, upstream's notes plus one line about Stretch, and one asset, `PeanutsNative-<version>-DUO.apk`
+   - publishes a release with the same tag, its own notes (what DUO adds, the GPU driver, a link to upstream's notes), and one asset, `PeanutsNative-<version>-DUO.apk`
 3. A conflict, a failing test or a failed build publishes **nothing**. The workflow then opens an issue (titled "Stretch build: <tag>
    not published") with the conflict or the log, and your installed build stays as it is. To fix it, rebase by hand (the issue says
    how), push, and run the workflow again.
