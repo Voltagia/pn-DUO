@@ -34,8 +34,8 @@ number.
 | **Export and Import settings.** Save the app's settings to a file, and load them again after a reinstall or on another device. | Settings › App › Backup |
 | **Busiest threads on the fast cores.** With Use fast cores on, the threads that do the most work each get one of the fast cores, and the busiest game thread joins the Android performance-hint (ADPF) session, so a late frame raises the clocks for the game's own work too. `PN_PIN_MODE=classic` brings back the old pinning, by thread name. | Settings or Game settings › Use fast cores |
 | **CPU measurements in the log.** Every 5 s, a `[vk] threads` line lists the busy cores and the six busiest threads, with their core and their share of it. | The game's log |
-| **Each DLC pack read on its own.** Companions can read every add-on separately (`aoc<N>:`), so the Digimon Story Time Stranger companion shows the Digimon from all DLC packs, not just the first. | Automatic |
-| **Updates from this fork.** The app's update check reads this repository's releases, not upstream's. | Automatic |
+| **Each DLC pack read on its own.** A companion can read every add-on content pack separately (`aoc<N>:`), not just the first one, so it can show what each DLC adds. | Automatic |
+| **Upstream releases, with the DUO changes.** Each new Peanuts Native release is rebuilt here with the DUO changes within about 6 hours, and the app's update check offers these builds instead of the official ones. | Automatic |
 
 Everything else comes from the upstream release, unchanged: the supported games, build kits, the companion catalog, GPU
 drivers and the guides. For those, see [upstream's README](https://github.com/igawa6/peanuts-native#readme).
