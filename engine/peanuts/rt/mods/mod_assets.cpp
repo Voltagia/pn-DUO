@@ -50,6 +50,9 @@
 #include "core/mods/mod_runtime.h"
 #include "core/mods/mod_sysfont_source.h"
 #include "core/mods/mod_user_source.h"
+#if PNRT // PNRT: PnShim::AocIndexes / AocRootOf for the "aoc<N>:" sources
+#include "pnrt_services.h"
+#endif // PNRT
 
 namespace Core::Mods {
 
@@ -205,6 +208,14 @@ void ModRuntime::RegisterAssetSources() {
     asset_sources->Register({.prefix = "aoc",
                              .open_dir = [this] { return OpenAocRomfs(system, manifest.title_id); },
                              .capability = EDEN_DSMOD_CAP_SOURCE_AOC});
+#if PNRT // PNRT: one source per add-on, "aoc<N>:" for each add-on content index N in DM_AOC_DIR ("aoc:" stays the lowest one), so a
+         // companion can read every add-on's own files (Digimon Story Time Stranger: addcont_NN.nx64.mvgl at each add-on's root). Opened on first read.
+    for (const int index : PnShim::AocIndexes()) {
+        asset_sources->Register({.prefix = "aoc" + std::to_string(index),
+                                 .open_dir = [this, index] { return PnShim::AocRootOf(manifest.title_id, index); },
+                                 .capability = EDEN_DSMOD_CAP_SOURCE_AOC});
+    }
+#endif // PNRT
     // Runtime 17: files the player supplies, <EdenDir>/dualscreen/user/<TITLEID>/
     // (mod_user_source.h).
     asset_sources->Register(MakeUserSource(UserSourceDir(UserSourceRoot(), manifest.title_id)));
