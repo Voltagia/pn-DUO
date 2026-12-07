@@ -222,6 +222,32 @@ FileSys::VirtualDir SysfontRoot() {
     return SysfontRootOf(standard, extension != nullptr ? extension : "");
 }
 
+namespace {
+/// Opens one entry of DM_AOC_DIR (`base`): a folder in place, a .nup or .nsp through the host; a RomFS image is not read. nullptr with `why` set otherwise.
+FileSys::VirtualDir OpenAocEntry(const char* base, const AocEntry& entry, std::string& why) {
+    if (entry.folder) {
+        auto root = FileSys::OpenHostDirectory(std::filesystem::path{base} / entry.name);
+        why = "the folder does not open";
+        return root;
+    }
+    if (entry.name.ends_with(".img")) {
+        why = "a RomFS image is not read for a companion";
+        return nullptr;
+    }
+    if (&pn_host_aoc_open == nullptr) {
+        why = "this build cannot read a container";
+        return nullptr;
+    }
+    PnRtRomfs provider{};
+    char reason[256] = "";
+    if (pn_host_aoc_open(base, entry.index, &provider, reason, sizeof reason) != 0) {
+        return FileSys::OpenProviderDirectory(provider);
+    }
+    why = reason[0] ? reason : "it does not open";
+    return nullptr;
+}
+} // namespace
+
 FileSys::VirtualDir AocRoot(u64 program_id) {
     const char* const base = std::getenv("DM_AOC_DIR");
     if (base == nullptr || base[0] == 0) {
@@ -236,23 +262,8 @@ FileSys::VirtualDir AocRoot(u64 program_id) {
     // The lowest index, in the form the host's own mount takes (ListAoc's order), and nothing else: when it cannot be read here the answer is "none", never a
     // higher add-on in its place (a companion would read another add-on's files as this one's)
     const auto& entry = entries.front();
-    FileSys::VirtualDir root;
     std::string why;
-    if (entry.folder) {
-        root = FileSys::OpenHostDirectory(std::filesystem::path{base} / entry.name);
-        why = "the folder does not open";
-    } else if (entry.name.ends_with(".img")) {
-        why = "a RomFS image is not read for a companion";
-    } else if (&pn_host_aoc_open != nullptr) {
-        PnRtRomfs provider{};
-        char reason[256] = "";
-        if (pn_host_aoc_open(base, entry.index, &provider, reason, sizeof reason) != 0) {
-            root = FileSys::OpenProviderDirectory(provider);
-        }
-        why = reason[0] ? reason : "it does not open";
-    } else {
-        why = "this build cannot read a container";
-    }
+    FileSys::VirtualDir root = OpenAocEntry(base, entry, why);
     if (!root) {
         LOG_WARNING(Core, "DSMod: aoc romfs of {:016X} unavailable: add-on content {} ({}), the lowest of {} in DM_AOC_DIR: {}", program_id, entry.index,
                     entry.name, entries.size(), why);
@@ -260,6 +271,42 @@ FileSys::VirtualDir AocRoot(u64 program_id) {
     }
     LOG_INFO(Core, "DSMod: aoc romfs of {:016X}: add-on content {} ({}), the lowest of {} in DM_AOC_DIR, opened", program_id, entry.index, entry.name,
              entries.size());
+    return root;
+}
+
+std::vector<int> AocIndexes() {
+    const char* const base = std::getenv("DM_AOC_DIR");
+    std::vector<int> out;
+    if (base == nullptr || base[0] == 0) {
+        return out;
+    }
+    for (const auto& entry : ListAoc(base)) {
+        if (out.empty() || out.back() != entry.index) { // ListAoc sorts by index
+            out.push_back(entry.index);
+        }
+    }
+    return out;
+}
+
+FileSys::VirtualDir AocRootOf(u64 program_id, int index) {
+    const char* const base = std::getenv("DM_AOC_DIR");
+    if (base == nullptr || base[0] == 0) {
+        return nullptr;
+    }
+    const auto entries = ListAoc(base);
+    // Of this index's forms, the one the host's own mount takes (ListAoc's order), and only that one, as for "aoc:"
+    const auto it = std::find_if(entries.begin(), entries.end(), [&](const AocEntry& e) { return e.index == index; });
+    if (it == entries.end()) {
+        LOG_INFO(Core, "DSMod: aoc{} romfs of {:016X} unavailable (no add-on content {} in DM_AOC_DIR)", index, program_id, index);
+        return nullptr;
+    }
+    std::string why;
+    FileSys::VirtualDir root = OpenAocEntry(base, *it, why);
+    if (!root) {
+        LOG_WARNING(Core, "DSMod: aoc{} romfs of {:016X} unavailable: {}: {}", index, program_id, it->name, why);
+        return nullptr;
+    }
+    LOG_INFO(Core, "DSMod: aoc{} romfs of {:016X}: {} opened", index, program_id, it->name);
     return root;
 }
 

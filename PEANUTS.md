@@ -531,3 +531,8 @@ check and the upstream edit list are gone with it.
   2.0.2 with one byte changed stops with its name, where upstream main wrote a `.nup` from it. Numbers: `dm/peanuts/import/HOOKS.md`.
   2026-11-28: a compressed RomFS's hash levels are sized for its decompressed data, the hashes past its stored data zeros; only a level's blocks that hold
   hashes in use are checked now (a good Echoes of Wisdom base was refused as damaged at level 5). Round 64's follow-up.
+- 2026-12-07 (DUO fork, Digimon Story Time Stranger companion): companions read each add-on on its own, `aoc<N>:` for add-on content index N of
+  `DM_AOC_DIR` (`dm/peanuts/rt/shim/shim_services.cpp` `AocIndexes` / `AocRootOf`, registered in `rt/mods/mod_assets.cpp`), opened like `aoc:` (a folder,
+  or a `.nup` / `.nsp` through `pn_host_aoc_open`; a RomFS image is not read) on the first read. `get_i64("__source:aoc<N>")` is 1 when it opens and 0
+  when it is there but cannot be read; `aoc:` stays the lowest index. Before, only add-on 1's Digimon showed (2, 3 and 17 the companion's "?").
+  Tests: `rt/test/svc_test.cpp` `TestAocIndexes`. `rt/PORT.md` has the details and the Eden Duo note.

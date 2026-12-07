@@ -2,6 +2,7 @@
 //   video_core/gpu.h          DSModTextureReadbackAvailable / DSModRequestTextureReadback -> ReadbackAvailable / ReadbackSubmit
 //   peanuts_rt.cpp            sys.sysfont_root (no sysfont_dir in the config)              -> SysfontRoot
 //   mods/mod_romfs_sources.cpp BuildAoc (the PNRT branch)                                  -> AocRoot
+//   mods/mod_assets.cpp       RegisterAssetSources, "aoc<N>:" (PNRT only)                  -> AocIndexes / AocRootOf
 //   shim_r5.cpp               Common::GetPowerStatus                                       -> PowerStatus
 //   core/perf_stats.h         PerfStats::GetTotals                                         -> ReadPerfTotals
 // The host's side is reached through weak C symbols (declared in the .cpp files): the Android host defines them (dm/gfx/vk_android/vka_readback.inc,
@@ -9,6 +10,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "common/common_types.h"
 #include "common/device_power_state.h"
@@ -35,6 +37,11 @@ bool ReadbackSubmit(const VideoCore::DSMod::ReadbackRequest& request, VideoCore:
 /// takes the lowest add-on id. nullptr when there is none, or when that index cannot be read here (a RomFS image, a container that does not open): never a
 /// higher index in its place.
 [[nodiscard]] FileSys::VirtualDir AocRoot(u64 program_id);
+/// The add-on content indexes in DM_AOC_DIR, lowest first, each once (whatever its form): one "aoc<N>:" source each (mod_assets.cpp).
+[[nodiscard]] std::vector<int> AocIndexes();
+/// The RomFS root of add-on content `index` for "aoc<N>:", opened as AocRoot opens the lowest (the form the host's mount takes; a RomFS image is not read).
+/// nullptr when that index is not in DM_AOC_DIR or cannot be read here.
+[[nodiscard]] FileSys::VirtualDir AocRootOf(u64 program_id, int index);
 
 /// The device's battery: the level and charging state the app pushed (Bridge.battery), else the kernel's power supply files; has_battery false when neither answers.
 [[nodiscard]] Common::PowerStatus PowerStatus();
