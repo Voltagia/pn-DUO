@@ -76,7 +76,13 @@ is replaced by the replay's (`dm/gfx/vk_android/vka_readback.inc`, `shim/shim_re
   the timeout.
 - `gpu_composite` is ignored: the CPU raster draws the page.
 - `aoc:` is the lowest index of `DM_AOC_DIR` (a folder, a `.nup` or a dump; a RomFS image is not
-  read, and then nothing is served). `sysfont:` serves the firmware fonts the app imported
+  read, and then nothing is served). `aoc<N>:` (this host only, 2026-12-07) is add-on content index
+  `N` of `DM_AOC_DIR`, one source per index there, opened the same way on its first read
+  (`PnShim::AocIndexes` / `AocRootOf`); `__source:aoc<N>` is 1 when it opens, 0 when it is there but
+  cannot be read here (a RomFS image), and an index not there is no source (reads give 0). A
+  companion that needs every add-on's own files reads `aoc<N>:` and falls back to `aoc:`
+  (Digimon Story Time Stranger, `addcont_NN.nx64.mvgl`). Eden Duo candidate: the same per AOC id in
+  its `BuildAoc` (today `min_element`). `sysfont:` serves the firmware fonts the app imported
   (`DM_SHARED_FONT`, `DM_SHARED_FONT_EXT` and the `cjk_*.ttf` beside the standard font), never the
   stand-ins of `DM_FONT_DIR`; `nintendo_ext2_003` is not there. `@device.*` is the battery the app
   pushes (`Bridge.battery`), else the kernel's power supply files, else "no battery". `@perf.fps`
@@ -93,7 +99,7 @@ One line per hunk. "Hunk" is a hunk of `diff -U0` against the v1.4.0 file.
 
 | File | Hunks | What each changes and why |
 |---|---|---|
-| `mods/mod_assets.cpp` | 6 | (1, 2) `#if !PNRT` around `SerialVfsFile` and `OpenPrivateRomFS`: Eden Duo's loader / PatchManager / NCA chain does not exist here. (3, 4) `sysfont:` opens the folder the host hands over (`System::SysfontRoot`) instead of the system NAND archive. (5, 6) `OpenGameRomFS` takes the host's RomFS root (`System::RomfsRoot`) |
+| `mods/mod_assets.cpp` | 8 | (1, 2) `#if !PNRT` around `SerialVfsFile` and `OpenPrivateRomFS`: Eden Duo's loader / PatchManager / NCA chain does not exist here. (3, 4) `sysfont:` opens the folder the host hands over (`System::SysfontRoot`) instead of the system NAND archive. (5, 6) `OpenGameRomFS` takes the host's RomFS root (`System::RomfsRoot`). (7, 8) `pnrt_services.h`, and one `aoc<N>:` source per add-on content index of `DM_AOC_DIR` (`PnShim::AocIndexes` / `AocRootOf`) |
 | `mods/mod_load_plan.h` | 1 | Two read accessors, `Writes()` and `GuestCodeData()`, so `peanuts_helper.cpp` can apply a plan to a running process |
 | `mods/mod_manifest.cpp` | 1 | A manifest reload clears the map composite memo with the other map caches (`ReloadManifest`) |
 | `mods/mod_module.cpp` | 1 | The build check accepts the host's 8-byte build id as a prefix of a manifest's full id and the reverse |

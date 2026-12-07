@@ -11,6 +11,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <string>
 #include <thread>
 #include <vector>
@@ -28,6 +29,7 @@
 #include "common/device_power_state.h"
 #include "core/core.h"
 #include "core/mods/mod_romfs_sources.h"
+#include "core/mods/mod_sources.h"
 #include "core/mods/mod_types.h"
 #include "core/perf_stats.h"
 #include "peanuts_patches.h"
@@ -365,6 +367,7 @@ uint64_t g_frames = 0, g_system_frames = 0;
 int64_t g_frametime_ns = 0;
 int g_aoc_opens = 0;
 std::filesystem::path g_aoc_container_dir;
+std::map<int, std::filesystem::path> g_aoc_more; // containers of indexes other than 1 the fake host opens
 
 int FakeOpen(void* user, const char* path, uint64_t* size) {
     std::error_code ec;
@@ -423,6 +426,58 @@ void TestAoc(const std::filesystem::path& tmp) {
     std::filesystem::remove_all(aoc / "2");
     std::filesystem::remove_all(aoc / "5");
     CHECK(PnShim::AocRoot(0x0100000000001000) == nullptr);
+}
+
+// "aoc<N>:": one source per add-on content index, opened as "aoc:" opens the lowest; "aoc:" itself unchanged
+void TestAocIndexes(const std::filesystem::path& tmp) {
+    const auto aoc = tmp / "aoc-n";
+    std::filesystem::create_directories(aoc / "2");
+    std::filesystem::create_directories(aoc / "17");
+    std::filesystem::create_directories(tmp / "aoc-n-c3");
+    WriteFile(aoc / "2" / "addcont_02.nx64.mvgl", {'2', '2', '2'});
+    WriteFile(aoc / "17" / "addcont_17.nx64.mvgl", {'1', '7'});
+    WriteFile(aoc / "3.nup", {'n'});
+    WriteFile(tmp / "aoc-n-c3" / "addcont_03.nx64.mvgl", {'3'});
+    WriteFile(aoc / "4.img", {'i'});
+    WriteFile(aoc / "notes.txt", {'x'});
+    g_aoc_more[3] = tmp / "aoc-n-c3";
+    const char* const was = std::getenv("DM_AOC_DIR");
+    const std::string before = was != nullptr ? was : "";
+    unsetenv("DM_AOC_DIR");
+    CHECK(PnShim::AocIndexes().empty() && PnShim::AocRootOf(0x0100000000001000, 2) == nullptr);
+    setenv("DM_AOC_DIR", aoc.c_str(), 1);
+    CHECK((PnShim::AocIndexes() == std::vector<int>{2, 3, 4, 17}));
+    auto two = PnShim::AocRootOf(0x0100000000001000, 2);
+    CHECK(two != nullptr && two->GetFileRelative("addcont_02.nx64.mvgl") != nullptr);
+    auto three = PnShim::AocRootOf(0x0100000000001000, 3); // a container, through the host
+    CHECK(three != nullptr && three->GetFileRelative("addcont_03.nx64.mvgl") != nullptr && three->GetFileRelative("addcont_02.nx64.mvgl") == nullptr);
+    auto seventeen = PnShim::AocRootOf(0x0100000000001000, 17);
+    CHECK(seventeen != nullptr && seventeen->GetFileRelative("addcont_17.nx64.mvgl") != nullptr);
+    CHECK(PnShim::AocRootOf(0x0100000000001000, 4) == nullptr);  // a RomFS image is not read
+    CHECK(PnShim::AocRootOf(0x0100000000001000, 5) == nullptr);  // not installed
+    // "aoc:" is still the lowest index alone
+    auto lowest = PnShim::AocRoot(0x0100000000001000);
+    CHECK(lowest != nullptr && lowest->GetFileRelative("addcont_02.nx64.mvgl") != nullptr && lowest->GetFileRelative("addcont_17.nx64.mvgl") == nullptr);
+    // As the runtime registers them (mod_assets.cpp): known and available per index, "__source:aoc<N>" 1 or 0, an unknown index is no source
+    Core::Mods::AssetSources sources;
+    sources.Register({.prefix = "aoc", .open_dir = [] { return PnShim::AocRoot(0x0100000000001000); }});
+    for (const int index : PnShim::AocIndexes()) {
+        sources.Register({.prefix = "aoc" + std::to_string(index), .open_dir = [index] { return PnShim::AocRootOf(0x0100000000001000, index); }});
+    }
+    CHECK(sources.Known("aoc17") && sources.Available("aoc17") && sources.Available("aoc2") && sources.Available("aoc3"));
+    CHECK(sources.Known("aoc4") && !sources.Available("aoc4"));   // __source:aoc4 = 0
+    CHECK(!sources.Known("aoc5") && !sources.Known("aoc1"));       // not a source: reads give 0
+    CHECK(sources.ReadRange("aoc17:addcont_17.nx64.mvgl", 0, nullptr, 0) == 2);
+    CHECK(sources.ReadRange("aoc5:addcont_05.nx64.mvgl", 0, nullptr, 0) == 0);
+    CHECK(sources.ReadRange("aoc:addcont_17.nx64.mvgl", 0, nullptr, 0) == 0 && sources.ReadRange("aoc:addcont_02.nx64.mvgl", 0, nullptr, 0) == 3);
+    std::vector<u8> bytes(2);
+    CHECK(sources.ReadRange("aoc17:addcont_17.nx64.mvgl", 0, bytes.data(), 2) == 2 && bytes[0] == '1' && bytes[1] == '7');
+    g_aoc_more.clear();
+    if (was != nullptr) {
+        setenv("DM_AOC_DIR", before.c_str(), 1);
+    } else {
+        unsetenv("DM_AOC_DIR");
+    }
 }
 
 // The parts of the Android host's side that only compute (dm/peanuts/peanuts_services.h)
@@ -891,6 +946,11 @@ extern "C" void pn_host_perf_totals(uint64_t* game_frames, uint64_t* system_fram
     *frametime_ns = g_frametime_ns;
 }
 extern "C" int pn_host_aoc_open(const char*, int index, PnRtRomfs* out, char* why, size_t why_size) {
+    if (const auto more = g_aoc_more.find(index); more != g_aoc_more.end()) {
+        ++g_aoc_opens;
+        *out = {&more->second, &FakeOpen, &FakeRead, &FakeClose, nullptr};
+        return 1;
+    }
     if (index != 1 || g_aoc_container_dir.empty()) {
         std::snprintf(why, why_size, "the fake host has no such container");
         return 0;
@@ -907,6 +967,7 @@ int main(int argc, char** argv) {
     TestReadback();
     TestSysfont(tmp, argc > 1 ? argv[1] : nullptr);
     TestAoc(tmp);
+    TestAocIndexes(tmp);
     TestHostPure(tmp);
     TestHostValues();
     TestPatches();
