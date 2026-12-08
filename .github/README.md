@@ -34,6 +34,7 @@ app with that fixed, plus a few changes for the Duo. Every Peanuts Native releas
 | **Busiest threads on the fast cores.** With Use fast cores on, the threads that do the most work each get one of the fast cores, and the busiest game thread joins the Android performance-hint (ADPF) session, so a late frame raises the clocks for the game's own work too. `PN_PIN_MODE=classic` brings back the old pinning, by thread name. | Settings or Game settings › Use fast cores |
 | **CPU measurements in the log.** Every 5 s, a `[vk] threads` line lists the busy cores and the six busiest threads, with their core and their share of it. | The game's log |
 | **Each DLC pack read on its own.** A companion can read every add-on content pack separately (`aoc<N>:`), not just the first one, so it can show what each DLC adds. | Automatic |
+| **Hades starts on Android 15 and later.** The game is told at most 3 screen images, so it no longer crashes after its first frames on Android 15, 16 and 17. From [upstream #2016](https://github.com/igawa6/peanuts-native/pull/2016), until an upstream release has it. | Automatic |
 | **Upstream releases, with the DUO changes.** Each new Peanuts Native release is rebuilt here with the DUO changes within about 6 hours, and the app's update check offers these builds instead of the official ones. | Automatic |
 
 Everything else comes from the upstream release, unchanged: the supported games, build kits, the companion catalog, GPU
