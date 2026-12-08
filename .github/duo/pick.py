@@ -8,7 +8,7 @@ Reads upstream's and this fork's releases (the GitHub API's JSON lists) and writ
 
 This fork's versions are its own, from 1.0.0: a new upstream release raises the middle number (1.1.0, 1.2.0), a release of this fork's own changes on the
 same upstream release (force) the last one (1.1.1). The app compares them, not upstream's, for its updates (BuildConfig.PN_RELEASE_VERSION). Each release
-names the upstream tag it is built on in its marker (<!-- stretch-build upstream=v0.1.11-1 -->); one from before this scheme is tagged with it.
+names the upstream tag it is built on in its marker (<!-- duo-build upstream=v0.1.11-1 -->); one from before this scheme is tagged with it.
 
 The rules are the app's own (android/app/src/main/java/dev/nxnative/android/UpdateCheck.java): a release tag is vX.Y.Z or vX.Y.Z.W, either optionally
 followed by -<number>; drafts never count; a pre-release counts only with beta on; the highest version wins. A release needs one .apk asset.
@@ -21,7 +21,7 @@ import re
 import sys
 
 TAG = re.compile(r'[vV]?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:\.(\d{1,6}))?(?:-\d{1,4})?')
-MARK = re.compile(r'<!-- stretch-build(?: upstream=(\S+))? -->')
+MARK = re.compile(r'<!-- (?:duo|stretch)-build(?: upstream=(\S+))? -->')   # stretch-build: the marker of releases up to 1.0.0
 
 
 def version(tag):
@@ -57,7 +57,7 @@ Install it over your current Peanuts Native DUO. Don't uninstall first: that del
 
 [Voltagia/turnip-adreno722-duo](https://github.com/Voltagia/turnip-adreno722-duo) is a Turnip (Mesa) build tuned for the Duo's Adreno 722. Pick it under GPU driver, in Settings or in a game's own settings.
 
-<!-- stretch-build upstream={upstream_tag} -->
+<!-- duo-build upstream={upstream_tag} -->
 """
 
 

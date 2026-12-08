@@ -414,9 +414,9 @@ android {
         buildConfigField 'String', 'NX_DIRTY', "\"${commit ? dirty : ''}\""
         buildConfigField 'String', 'NX_PEANUTS_HANDHELD', "\"$handheldGames\""   // PEANUTS: see handheldGames above
         buildConfigField 'String', 'NX_PEANUTS_ID', "\"$nxPeanutsId\""   // PEANUTS: see nxPeanutsId above
-        // Stretch build: -PpnUpdateRepo=<owner/name> is the GitHub repository the app's own update check reads (Updater.sources); empty, upstream's. Nothing else follows it
+        // DUO build: -PpnUpdateRepo=<owner/name> is the GitHub repository the app's own update check reads (Updater.sources); empty, upstream's. Nothing else follows it
         buildConfigField 'String', 'PN_UPDATE_REPO', "\"${providers.gradleProperty('pnUpdateRepo').map { if (!(it ==~ /[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+/)) throw new GradleException("pnUpdateRepo must be owner/name, not $it"); it }.getOrElse('')}\""
-        // DUO: -PpnDuoVersion=X.Y.Z is this fork's own release version (.github/stretch/pick.py), which the app's update check and changelog compare and show
+        // DUO: -PpnDuoVersion=X.Y.Z is this fork's own release version (.github/duo/pick.py), which the app's update check and changelog compare and show
         // (PN_RELEASE_VERSION); versionName stays upstream's, because the build kits are fetched by it. Without it, versionName
         buildConfigField 'String', 'PN_RELEASE_VERSION', "\"${providers.gradleProperty('pnDuoVersion').map { if (!(it ==~ /\d{1,6}\.\d{1,6}\.\d{1,6}/)) throw new GradleException("pnDuoVersion must be X.Y.Z, not $it"); it }.getOrElse(nxVersion)}\""
         buildConfigField 'boolean', 'NX_LSFG', "$nxLsfg"
