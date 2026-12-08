@@ -208,7 +208,7 @@ public final class Updates {
         File[] l = old.listFiles();
         if (l != null) { for (File f : l) if (!f.delete()) Log.w(TAG, "could not delete " + f); old.delete(); }
         ApkDownload.Want w = ApkDownload.kept(dir(c));
-        if (w == null || w.tag.equals(prefs(c).getString("installing", null)) && BuildConfig.VERSION_NAME.equals(prefs(c).getString("installing_version", null))) ApkDownload.clear(dir(c));
+        if (w == null || w.tag.equals(prefs(c).getString("installing", null)) && BuildConfig.PN_RELEASE_VERSION.equals(prefs(c).getString("installing_version", null))) ApkDownload.clear(dir(c));
     }
 
     // ---- The download
@@ -402,7 +402,7 @@ public final class Updates {
             if (!f.isFile() || f.length() > 1 << 20) return null;
             String s = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
             int n = s.indexOf('\n');
-            return n > 0 && s.substring(0, n).equals(BuildConfig.VERSION_NAME) && s.length() > n + 1 ? s.substring(n + 1) : null;
+            return n > 0 && s.substring(0, n).equals(BuildConfig.PN_RELEASE_VERSION) && s.length() > n + 1 ? s.substring(n + 1) : null;
         } catch (IOException e) { return null; }
     }
 
@@ -421,7 +421,7 @@ public final class Updates {
             if (s == null && src != null) {
                 try {
                     s = src.notes();
-                    if (s != null && !s.trim().isEmpty()) keepNotes(app, BuildConfig.VERSION_NAME, s);
+                    if (s != null && !s.trim().isEmpty()) keepNotes(app, BuildConfig.PN_RELEASE_VERSION, s);
                 } catch (Throwable e) { bad = Problem.of(e, true); Log.w(TAG, "changelog: " + bad.getMessage()); }
             }
             String got = s; Problem p = bad;
@@ -437,8 +437,8 @@ public final class Updates {
     /** True once after an update to the version that runs (its pop-up) */
     public static boolean justUpdated(Context c) {
         String v = prefs(c).getString("running", null);
-        if (BuildConfig.VERSION_NAME.equals(v)) return false;
-        prefs(c).edit().putString("running", BuildConfig.VERSION_NAME).apply();
+        if (BuildConfig.PN_RELEASE_VERSION.equals(v)) return false;   // DUO: this fork's version (an update can keep upstream's versionName)
+        prefs(c).edit().putString("running", BuildConfig.PN_RELEASE_VERSION).apply();
         return v != null;
     }
 }
