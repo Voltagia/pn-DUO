@@ -8,7 +8,7 @@
 #
 # This file and .github/stretch/ exist only on main, never on companion-ratio (the upstream pull request). Scheduled runs use the default
 # branch's copy, so main, this fork's own branch, is the default branch; upstream's main is mirrored to upstream-main.
-name: stretch-release
+name: duo-release
 
 on:
   schedule:
@@ -38,7 +38,7 @@ permissions:
   issues: write
 
 concurrency:
-  group: stretch-release
+  group: duo-release
   cancel-in-progress: false
 
 defaults:
