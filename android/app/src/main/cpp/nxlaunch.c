@@ -665,7 +665,7 @@ static long cpu_max_khz(int c) {
 }
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, jclass cls, jboolean separateMain) {   // PEANUTS
     (void)env; (void)cls;
-    static cpu_set_t fast, mid; static int ready;
+    static cpu_set_t fast, mid, slow; static int ready, tick_slow;
     if (!ready) {
         int n = (int)sysconf(_SC_NPROCESSORS_CONF); if (n > CPU_SETSIZE) n = CPU_SETSIZE;
         long top = 0;
@@ -676,9 +676,17 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         CPU_ZERO(&fast); CPU_ZERO(&mid);
         for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k == top) CPU_SET(c, &fast); else if (k * 4 >= top * 3) CPU_SET(c, &mid); }
         if (!CPU_COUNT(&mid)) mid = fast;
+        // PEANUTS DUO: the companion's tick thread (peanuts-tick, dm/peanuts/peanuts.c) on the small cores (under 75 % of the top clock). It was placed nowhere, so
+        // Android ran it on the fast and middle cores beside the replay and the encoder: Digimon Story Time Stranger on the Retroid Pocket Duo, 60 ticks a second
+        // of 6.9 ms (41 % of a core, the longest 31 ms), on the replay's own core (cpu7) in 6 of 13 five-second windows and on the encoder's in the one with the
+        // in-play hitches (replay waiting up to 31 ms for the encoder, 2026-12-08). Not when the device has no small cores; PN_PIN_TICK=0 leaves it to Android
+        CPU_ZERO(&slow);
+        for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k && k * 4 < top * 3) CPU_SET(c, &slow); }
+        { const char *pt = getenv("PN_PIN_TICK"); tick_slow = CPU_COUNT(&slow) > 0 && !(pt && !strcmp(pt, "0")); }
         ready = 1;
         fprintf(stderr, "[nxlaunch] thread placement: the replay thread on %d core(s) at %ld MHz, the encoder and the game on %d%s\n",
                 CPU_COUNT(&fast), top / 1000, CPU_COUNT(&mid), CPU_EQUAL(&mid, &fast) ? " (the same: no middle cluster)" : "");
+        if (tick_slow) fprintf(stderr, "[nxlaunch] thread placement: the companion's tick thread on the %d small core(s)\n", CPU_COUNT(&slow));
     }
     // PEANUTS: With two fast cores, give replay and guest main one each. Leave the other guest threads on the middle cores.
     cpu_set_t replay = fast, main_core = fast;
@@ -718,7 +726,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
             FILE *f = fopen(path, "r"); if (!f) continue;
             if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
             name[strcspn(name, "\n")] = 0;
-            int enc = !strcmp(name, "vk-enc"), g = !strcmp(name, "vk-replay") ? 1 : enc || !strncmp(name, "0x", 2) ? 2 : 0;
+            int enc = !strcmp(name, "vk-enc"), g = !strcmp(name, "vk-replay") ? 1 : enc || !strncmp(name, "0x", 2) ? 2 : tick_slow && !strcmp(name, "peanuts-tick") ? 3 : 0;
             if (!g) continue;
             unsigned long long ns = 0; snprintf(path, sizeof path, "/proc/self/task/%d/schedstat", tid);
             if ((f = fopen(path, "r"))) { if (fscanf(f, "%llu", &ns) != 1) ns = 0; fclose(f); }
@@ -736,7 +744,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
             for (int k = 0; k < nf; k++) {   // the busiest, one per fast core; the encoder never
                 int best = -1;
                 for (int i = 0; i < nth; i++) {
-                    if (th[i].enc) continue;
+                    if (th[i].enc || th[i].g == 3) continue;   // nor the companion's tick (the small cores)
                     int taken = 0; for (int j = 0; j < np; j++) if (pick[j] == i) taken = 1;
                     if (!taken && (best < 0 || th[i].d > th[best].d)) best = i;
                 }
@@ -770,6 +778,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
             for (int i = 0; i < nth; i++) {
                 const cpu_set_t *to = th[i].enc || th[i].d * 5 >= (unsigned long long)win ? &mid : th[i].g == 1 ? &mid : &rest;
                 for (int k = 0; k < np; k++) if (pick[k] == i) to = &one[k];
+                if (th[i].g == 3) to = &slow;
                 cpu_set_t cur;
                 if (!sched_getaffinity(th[i].tid, sizeof cur, &cur) && CPU_EQUAL(&cur, to)) continue;
                 if (!sched_setaffinity(th[i].tid, sizeof *to, to)) placed++;
@@ -790,11 +799,11 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         FILE *f = fopen(path, "r"); if (!f) continue;
         if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
         name[strcspn(name, "\n")] = 0;
-        int g = !strcmp(name, "vk-replay") ? 1 : !strcmp(name, "vk-enc") || !strncmp(name, "0x", 2) ? 2 : 0;
+        int g = !strcmp(name, "vk-replay") ? 1 : !strcmp(name, "vk-enc") || !strncmp(name, "0x", 2) ? 2 : tick_slow && !strcmp(name, "peanuts-tick") ? 3 : 0;
         if (!g) continue;   // not a placed thread; looked at again next time (a thread may be renamed after it starts)
         // Checked every call, not once: the replay thread starts under the name of the game thread that made it, and Android resets every thread to all cores
         // when it moves the app between foreground and background
-        const cpu_set_t *to = g == 1 ? &replay : &mid;
+        const cpu_set_t *to = g == 1 ? &replay : g == 3 ? &slow : &mid;
         if (isolate && !strncmp(name, "0x1001 ", sizeof("0x1001 ") - 1)) to = &main_core;   // PEANUTS
         cpu_set_t cur;
         if (!sched_getaffinity(tid, sizeof cur, &cur) && CPU_EQUAL(&cur, to)) continue;
@@ -819,7 +828,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_unpinThreads(JNIEnv *env
         FILE *f = fopen(path, "r"); if (!f) continue;
         if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
         name[strcspn(name, "\n")] = 0;
-        if (strcmp(name, "vk-replay") && strcmp(name, "vk-enc") && strncmp(name, "0x", 2)) continue;
+        if (strcmp(name, "vk-replay") && strcmp(name, "vk-enc") && strncmp(name, "0x", 2) && strcmp(name, "peanuts-tick")) continue;
         if (!sched_setaffinity(tid, sizeof all, &all)) freed++;   // the kernel keeps them to the cpuset's cores
     }
     closedir(d);
