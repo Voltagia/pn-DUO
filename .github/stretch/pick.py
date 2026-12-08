@@ -50,6 +50,7 @@ Install it over your current Peanuts Native DUO. Don't uninstall first: that del
 - **Use fast cores:** the busiest threads each get a fast core, and the busiest game thread joins the performance hint session.
 - **CPU measurements:** a `[vk] threads` line in the game's log every 5 seconds.
 - **Each DLC pack read on its own** by companions (`aoc<N>:`).
+- **Hades starts on Android 15 and later:** the game is told at most 3 screen images, so it no longer crashes after its first frames ([upstream #2016](https://github.com/igawa6/peanuts-native/pull/2016), not yet in an upstream release).
 - **Updates** come from this fork's releases, a few hours after each upstream release.
 
 ## GPU driver
