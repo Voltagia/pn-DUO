@@ -69,10 +69,10 @@ upstream's releases, just as in the official app.
 
 ## How this fork is kept up to date
 
-A scheduled workflow ([stretch-release](workflows/stretch-release.yml)) checks upstream every 6 hours. For a new release, it
+A scheduled workflow ([duo-release](workflows/duo-release.yml)) checks upstream every 6 hours. For a new release, it
 rebases this fork's changes onto it, runs the tests, builds and signs the APK, and publishes it here with its own notes. If
 a rebase conflicts, a test fails or the build fails, nothing is published and an issue is opened, so your installed build
-stays as it is. The branches and the setup are explained in [stretch/README.md](stretch/README.md).
+stays as it is. The branches and the setup are explained in [duo/README.md](duo/README.md).
 
 | Branch | What it holds |
 |---|---|
