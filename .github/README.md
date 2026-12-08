@@ -23,8 +23,7 @@ dual-screen handheld, the second screen shows a live companion for the game, suc
 
 Companions are made for the AYN Thor's almost square bottom screen (1240 x 1080). The Retroid Pocket Duo's bottom screen is
 4:3 (1280 x 960), so official builds show companions there with a black bar on each side. Peanuts Native DUO is the same
-app with that fixed, plus a few changes for the Duo. Every Peanuts Native release is rebuilt here, with the same version
-number.
+app with that fixed, plus a few changes for the Duo. Every Peanuts Native release is rebuilt here with the DUO changes.
 
 ## What DUO adds
 
@@ -42,7 +41,10 @@ drivers and the guides. For those, see [upstream's README](https://github.com/ig
 
 ## Download
 
-Get `PeanutsNative-<version>-DUO.apk` from [Releases](https://github.com/Voltagia/pn-DUO/releases). Each release's notes
+Get `PeanutsNative-<version>-DUO.apk` from [Releases](https://github.com/Voltagia/pn-DUO/releases).
+
+Releases have their own version numbers, from 1.0.0. The middle number goes up with each new Peanuts Native release, the last
+one with a release of DUO changes alone. Each release's notes name the Peanuts Native version it is built on. Each release's notes
 list the APK's SHA-256 digest and its signing certificate, so you can check the file before you install it.
 
 The app installs as `dev.nxnative.android.peanutsstretch`, next to the official Peanuts Native, with its own data. Your games,
@@ -73,9 +75,9 @@ stays as it is. The branches and the setup are explained in [stretch/README.md](
 
 | Branch | What it holds |
 |---|---|
-| `stretch-build` | the default branch: the released build, with everything above |
+| `main` | the default branch: the released build, with everything above |
 | `companion-ratio` | the companion ratio feature on its own |
-| `main` | upstream's `main`, unchanged |
+| `upstream-main` | upstream's `main`, unchanged |
 
 ## Credits and license
 
