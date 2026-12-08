@@ -126,7 +126,7 @@ final class Updater {
     }
 
     /** The version this app compares against: its versionName (a test app's update.txt version= instead) */
-    static String version(Context c) { return override(c).getOrDefault("version", BuildConfig.VERSION_NAME); }
+    static String version(Context c) { return override(c).getOrDefault("version", BuildConfig.PN_RELEASE_VERSION); }   // DUO: this fork's own version (PN_RELEASE_VERSION)
 
     // ---- The check ----
 
@@ -379,7 +379,7 @@ final class Updater {
             }
 
             @Override public String notes() throws IOException {
-                int[] own = UpdateCheck.appVersion(dev.nxnative.android.BuildConfig.VERSION_NAME);
+                int[] own = UpdateCheck.appVersion(dev.nxnative.android.BuildConfig.PN_RELEASE_VERSION);   // DUO: the release named by this fork's version
                 if (own == null) return null;
                 for (UpdateCheck.Source s : sources(app)) {
                     String test = dev.peanuts.update.TestRelease.list(override(app));

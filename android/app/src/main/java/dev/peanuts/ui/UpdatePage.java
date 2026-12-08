@@ -44,7 +44,7 @@ public final class UpdatePage extends Activity {
     public static boolean onStart(Activity a, Updates.Source src, boolean available) {
         source = src;
         Updates.onStart(a, src, available && dev.peanuts.PeanutsPrefs.setupDone(a), () -> { Updates.shown(a); open(a); });   // marked before it opens, so a page that fails comes once, not at every start; not over the first-run setup
-        if (Updates.justUpdated(a)) a.getWindow().getDecorView().post(() -> Popups.success(a, a.getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME + " is installed. Its changelog is in Settings, App.", "updated"));
+        if (Updates.justUpdated(a)) a.getWindow().getDecorView().post(() -> Popups.success(a, a.getString(R.string.app_name) + " " + BuildConfig.PN_RELEASE_VERSION + " is installed. Its changelog is in Settings, App.", "updated"));
         return true;
     }
 
@@ -152,7 +152,7 @@ public final class UpdatePage extends Activity {
         root.setOrientation(wide ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         View back = PUi.back(this, v -> finish());
         if (notesOnly) back.setFocusedByDefault(true);   // else a controller starts on the first text and the page has scrolled to it
-        LinearLayout header = PUi.header(this, back, notesOnly ? "Changelog" : "Update", notesOnly ? getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME : null, null);
+        LinearLayout header = PUi.header(this, back, notesOnly ? "Changelog" : "Update", notesOnly ? getString(R.string.app_name) + " " + BuildConfig.PN_RELEASE_VERSION : null, null);
         TextView whats = PUi.section(this, "What's new");
         notes = PUi.card(this);
         int p = PUi.dp(this, 10);
@@ -251,7 +251,7 @@ public final class UpdatePage extends Activity {
 
     private static String version(Offer o) { return o.version + (o.beta ? " (beta)" : ""); }
 
-    private static String have() { return "You have " + BuildConfig.VERSION_NAME + (Updates.runningBeta() ? ", a beta." : "."); }
+    private static String have() { return "You have " + BuildConfig.PN_RELEASE_VERSION + (Updates.runningBeta() ? ", a beta." : "."); }
 
     /** Nothing newer: the version that runs, and with a beta, where its next update comes from */
     private String newest() {
@@ -267,7 +267,7 @@ public final class UpdatePage extends Activity {
         if (!sig.equals(shown)) { shown = sig; state(o, p); }
         numbers();
         if (headTitle != null && !wide) {
-            headTitle.setText(o == null ? getString(R.string.app_name) + " " + BuildConfig.VERSION_NAME : "Version " + version(o));
+            headTitle.setText(o == null ? getString(R.string.app_name) + " " + BuildConfig.PN_RELEASE_VERSION : "Version " + version(o));
             headLine.setText(o == null ? "" : facts(o));
             headLine.setVisibility(o == null ? View.GONE : View.VISIBLE);
         }
@@ -464,7 +464,7 @@ public final class UpdatePage extends Activity {
         notes.addView(wait, PUi.fill());
         Updates.changelog(this, source, (md, bad) -> {
             if (isDestroyed()) return;
-            if (bad == null) { notes(md, BuildConfig.VERSION_NAME); return; }
+            if (bad == null) { notes(md, BuildConfig.PN_RELEASE_VERSION); return; }
             notes.removeAllViews();
             PUi.add(notes, PUi.heading(this, bad.why.title), 0);
             PUi.add(notes, PUi.body(this, bad.why == Problem.Why.CHECK_OFFLINE ? "The changelog comes from GitHub and is kept after that. Connect, then try again." : bad.text), 4);

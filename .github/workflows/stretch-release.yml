@@ -1,12 +1,13 @@
-# Stretch build: follows each upstream Peanuts Native release with a build of it that includes Companion ratio (Stretch to screen by default), and
-# publishes it as a release of this fork, which the Stretch build's own update check reads (-PpnUpdateRepo). Setup: .github/stretch/README.md.
+# Peanuts Native DUO: follows each upstream Peanuts Native release with a build of it that includes this fork's changes, and publishes it as a
+# release of this fork, with this fork's own version (pick.py), which the app's own update check reads (-PpnUpdateRepo, -PpnDuoVersion).
+# Setup: .github/stretch/README.md.
 #
-# For a new upstream release it syncs main to upstream, rebases companion-ratio and then stretch-build onto the release's tag, runs the Peanuts tests,
+# For a new upstream release it syncs upstream-main to upstream's main, rebases companion-ratio and then main onto the release's tag, runs the Peanuts tests,
 # builds and signs the release APK, and publishes it with the same tag and this fork's own notes (linking upstream's). When a rebase conflicts or a test or the build fails, it
 # publishes nothing and opens an issue: an update without Companion ratio never reaches the device, and the installed build stays as it is.
 #
-# This file and .github/stretch/ exist only on stretch-build, never on companion-ratio (the upstream pull request). Scheduled runs use the default
-# branch's copy, so stretch-build is this fork's default branch.
+# This file and .github/stretch/ exist only on main, never on companion-ratio (the upstream pull request). Scheduled runs use the default
+# branch's copy, so main, this fork's own branch, is the default branch; upstream's main is mirrored to upstream-main.
 name: stretch-release
 
 on:
@@ -28,7 +29,7 @@ on:
         type: boolean
         default: false
       force:
-        description: 'Build again even when this tag is already released here (it replaces that release)'
+        description: 'Release the DUO changes even when upstream has nothing new: the next DUO version on the same upstream release (1.0.0 to 1.0.1)'
         type: boolean
         default: false
 
@@ -59,6 +60,8 @@ jobs:
       build: ${{ steps.pick.outputs.build }}
       tag: ${{ steps.pick.outputs.tag }}
       version: ${{ steps.pick.outputs.version }}
+      duo_tag: ${{ steps.pick.outputs.duo_tag }}
+      duo_version: ${{ steps.pick.outputs.duo_version }}
       prerelease: ${{ steps.pick.outputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,7 +99,7 @@ jobs:
           retention-days: 7
 
   build:
-    name: Rebase, test, build and publish ${{ needs.pick.outputs.tag }}
+    name: Rebase onto ${{ needs.pick.outputs.tag }}, test, build and publish DUO ${{ needs.pick.outputs.duo_version }}
     needs: pick
     if: needs.pick.outputs.build == 'true'
     runs-on: ubuntu-24.04
@@ -104,6 +107,8 @@ jobs:
     env:
       TAG: ${{ needs.pick.outputs.tag }}
       VERSION: ${{ needs.pick.outputs.version }}
+      DUO_TAG: ${{ needs.pick.outputs.duo_tag }}
+      DUO_VERSION: ${{ needs.pick.outputs.duo_version }}
       PRERELEASE: ${{ needs.pick.outputs.prerelease }}
       DRY_RUN: ${{ inputs.dry_run || 'false' }}
       ISSUE: ${{ github.workspace }}/../issue.md
@@ -111,7 +116,7 @@ jobs:
       # A token that may push workflow files: main and the rebased branches carry upstream's .github/workflows, which GITHUB_TOKEN may not push
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: stretch-build
+          ref: main
           fetch-depth: 0
           token: ${{ secrets.SYNC_TOKEN }}
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
@@ -127,9 +132,9 @@ jobs:
           git fetch --no-tags upstream "+refs/tags/$TAG:refs/tags/$TAG"
           echo "Upstream $TAG is $(git rev-parse --short "$TAG^{commit}")" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Sync main to upstream
+      - name: Sync upstream-main to upstream's main
         if: env.DRY_RUN != 'true'
-        run: git push --force origin "refs/remotes/upstream/main:refs/heads/main"
+        run: git push --force origin "refs/remotes/upstream/main:refs/heads/upstream-main"
 
       - name: Does upstream have its own companion ratio setting?
         id: equivalent
@@ -142,41 +147,41 @@ jobs:
             echo "found=false" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Rebase companion-ratio and stretch-build onto ${{ env.TAG }}
+      - name: Rebase companion-ratio and main onto ${{ env.TAG }}
         id: rebase
         run: |
           fail() { printf '%s\n' "$@" > "$ISSUE"; exit 1; }
           old_cr=$(git rev-parse origin/companion-ratio)
-          old_sb=$(git rev-parse origin/stretch-build)
-          git merge-base --is-ancestor "$old_cr" "$old_sb" || fail "## stretch-build is not on companion-ratio" "" \
-            "origin/stretch-build ($old_sb) does not contain origin/companion-ratio ($old_cr). Rebase stretch-build onto companion-ratio by hand (\`git rebase --onto companion-ratio <old companion-ratio> stretch-build\`), push it, and run this workflow again."
+          old_sb=$(git rev-parse origin/main)
+          git merge-base --is-ancestor "$old_cr" "$old_sb" || fail "## main is not on companion-ratio" "" \
+            "origin/main ($old_sb) does not contain origin/companion-ratio ($old_cr). Rebase main onto companion-ratio by hand (\`git rebase --onto companion-ratio <old companion-ratio> main\`), push it, and run this workflow again."
           base=$(git merge-base "$old_cr" "$TAG")
           n=$(git rev-list --count "$base..$old_cr")
           [ "$n" -le 10 ] || fail "## companion-ratio would carry $n commits onto $TAG" "" \
-            "Its merge-base with $TAG is $(git rev-parse --short "$base"), so the rebase would replay upstream commits too: upstream's history was probably rewritten. Rebase companion-ratio onto $TAG by hand (\`git rebase --onto $TAG <its old base> companion-ratio\`), then stretch-build onto it, push both, and run this workflow again."
+            "Its merge-base with $TAG is $(git rev-parse --short "$base"), so the rebase would replay upstream commits too: upstream's history was probably rewritten. Rebase companion-ratio onto $TAG by hand (\`git rebase --onto $TAG <its old base> companion-ratio\`), then main onto it, push both, and run this workflow again."
           conflict() {
             local branch=$1 onto=$2
             { echo "## Rebasing $branch onto $onto conflicts"; echo
-              echo "Nothing was published: the installed Stretch build stays as it is until this is fixed."; echo
+              echo "Nothing was published: the installed Peanuts Native DUO stays as it is until this is fixed."; echo
               echo "Files in conflict:"; echo '```'; git diff --name-only --diff-filter=U; echo '```'; echo
               echo "The commit that did not apply:"; echo '```'; git log -1 --format='%h %s' REBASE_HEAD 2>/dev/null || true; echo '```'; echo
               echo "The conflicts:"; echo '```diff'; git diff | head -300; echo '```'; echo
-              echo "To fix it: \`git fetch upstream --tags\`, \`git checkout $branch\`, \`git rebase --onto $onto <old base> $branch\`, resolve, then rebase stretch-build onto companion-ratio, push both with \`--force-with-lease\` and run this workflow again (Actions › stretch-release › Run workflow)."
+              echo "To fix it: \`git fetch upstream --tags\`, \`git checkout $branch\`, \`git rebase --onto $onto <old base> $branch\`, resolve, then rebase main onto companion-ratio, push both with \`--force-with-lease\` and run this workflow again (Actions › stretch-release › Run workflow)."
             } > "$ISSUE"
             git rebase --abort || true
             exit 1
           }
           git checkout -q -B companion-ratio "$old_cr"
           git rebase --onto "$TAG" "$base" companion-ratio || conflict companion-ratio "$TAG"
-          git checkout -q -B stretch-build "$old_sb"
-          git rebase --onto companion-ratio "$old_cr" stretch-build || conflict stretch-build companion-ratio
+          git checkout -q -B main "$old_sb"
+          git rebase --onto companion-ratio "$old_cr" main || conflict main companion-ratio
           echo "old_cr=$old_cr" >> "$GITHUB_OUTPUT"
           echo "old_sb=$old_sb" >> "$GITHUB_OUTPUT"
           # Every commit of the feature already upstream (the rebase dropped them as applied): upstream merged it
           if [ "$(git rev-list --count "$TAG..companion-ratio")" = 0 ]; then echo "merged=true" >> "$GITHUB_OUTPUT"; else echo "merged=false" >> "$GITHUB_OUTPUT"; fi
-          echo "companion-ratio: $(git rev-list --count "$TAG..companion-ratio") commit(s) on $TAG; stretch-build: $(git rev-list --count companion-ratio..stretch-build) more" >> "$GITHUB_STEP_SUMMARY"
+          echo "companion-ratio: $(git rev-list --count "$TAG..companion-ratio") commit(s) on $TAG; main: $(git rev-list --count companion-ratio..main) more" >> "$GITHUB_STEP_SUMMARY"
 
-      # The tests are peanuts.yml's checks job, run on the rebased stretch-build, plus the update check's JVM tests (Updater is the one launcher file the
+      # The tests are peanuts.yml's checks job, run on the rebased main, plus the update check's JVM tests (Updater is the one launcher file the
       # personal commit changes besides CompanionRatio's default)
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -205,7 +210,7 @@ jobs:
           { sh peanuts/scripts/check-profiles.sh && sh peanuts/scripts/check-runtime-profile.sh && sh peanuts/scripts/check-runtime-version.sh; } > "$RUNNER_TEMP/logs/checks.log" 2>&1 || { fail=1; echo "::error::profile checks failed"; }
           if [ $fail != 0 ]; then
             { echo "## Tests fail on $TAG with Companion ratio"; echo
-              echo "Nothing was published: the installed Stretch build stays as it is until this is fixed. The rebase itself applied cleanly; no branch was pushed."; echo
+              echo "Nothing was published: the installed Peanuts Native DUO stays as it is until this is fixed. The rebase itself applied cleanly; no branch was pushed."; echo
               for f in "$RUNNER_TEMP"/logs/*.log; do
                 if grep -qE '^(FAIL|ERROR)|Traceback|failed|\[RED\]' "$f"; then echo "### $(basename "$f")"; echo '```'; tail -60 "$f"; echo '```'; fi
               done
@@ -263,7 +268,7 @@ jobs:
           printf '%s' "$SIGN_STORE_B64" | base64 -d > "$NX_SIGN_STORE"
           cd android/app
           ./gradlew --no-daemon -PnxApp=peanuts -PnxAppId="$APP_ID_SUFFIX" -PnxLabel="$APP_LABEL" -PnxRelease=true -PnxVersion="$VERSION" \
-            -PnxKits=remote -PnxPackStage="$RUNNER_TEMP/work/stage" -PpnUpdateRepo="$GITHUB_REPOSITORY" apk > "$RUNNER_TEMP/logs/gradle.log" 2>&1 || {
+            -PpnDuoVersion="$DUO_VERSION" -PnxKits=remote -PnxPackStage="$RUNNER_TEMP/work/stage" -PpnUpdateRepo="$GITHUB_REPOSITORY" apk > "$RUNNER_TEMP/logs/gradle.log" 2>&1 || {
             { echo "## The APK did not build for $TAG"; echo; echo "Nothing was published."; echo; echo '```'; grep -E 'error|FAILED|What went wrong' -A3 "$RUNNER_TEMP/logs/gradle.log" | tail -80; echo '```'; } > "$ISSUE"
             rm -f "$NX_SIGN_STORE"; exit 1; }
           rm -f "$NX_SIGN_STORE"
@@ -275,7 +280,7 @@ jobs:
           grep -q "versionName='$VERSION'" "$RUNNER_TEMP/badging.txt"
           "$bt/apksigner" verify --print-certs "$apk" | grep -i 'SHA-256' | head -1 >> "$GITHUB_STEP_SUMMARY"
           mkdir -p "$RUNNER_TEMP/release"
-          cp "$apk" "$RUNNER_TEMP/release/PeanutsNative-$VERSION-DUO.apk"
+          cp "$apk" "$RUNNER_TEMP/release/PeanutsNative-$DUO_VERSION-DUO.apk"
           # The notes (pick.py notes()) end with this build's APK digest and signing certificate, the ones to check before installing
           sha=$(sha256sum "$apk" | cut -d' ' -f1)
           cert=$("$bt/apksigner" verify --print-certs "$apk" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
@@ -284,7 +289,7 @@ jobs:
             echo
             echo "## Check the download"
             echo
-            echo "- PeanutsNative-$VERSION-DUO.apk SHA-256: \`$sha\`"
+            echo "- PeanutsNative-$DUO_VERSION-DUO.apk SHA-256: \`$sha\`"
             echo "- Signing certificate SHA-256: \`$cert\` (this fork's key, not upstream's)"
           } >> "$RUNNER_TEMP/notes.md"
 
@@ -292,26 +297,27 @@ jobs:
         if: env.DRY_RUN != 'true'
         run: |
           git push --force-with-lease="companion-ratio:${{ steps.rebase.outputs.old_cr }}" origin companion-ratio
-          git push --force-with-lease="stretch-build:${{ steps.rebase.outputs.old_sb }}" origin stretch-build
+          git push --force-with-lease="main:${{ steps.rebase.outputs.old_sb }}" origin main
           git push origin "refs/tags/$TAG" 2>/dev/null || true   # upstream's tag: the release below is made on it
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git push origin "refs/tags/$TAG" 2>/dev/null || true
+          # The release's own tag (vX.Y.Z, this fork's version) is made on the commit built: main as pushed above. A dry run pushes no branch, so its draft
+          # (which makes no tag until it is published) names upstream's tag instead, pushed just above
+          target=$(git rev-parse HEAD); [ "$DRY_RUN" = true ] && target=$(git rev-parse "$TAG^{commit}")
           if [ "$DRY_RUN" = true ]; then
-            # A dry run replaces only earlier dry runs' drafts of this tag: the published release, the one the app updates from, stays
-            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id" |
+            # A dry run replaces only earlier dry runs' drafts of this version: the published releases, the ones the app updates from, stay
+            gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$DUO_TAG\") | .id" |
               while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
-          elif gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes   # forced: built again
           fi
           flags=()
           [ "$PRERELEASE" = true ] && flags+=(--prerelease)
           [ "$DRY_RUN" = true ] && flags+=(--draft)
-          gh release create "$TAG" "$RUNNER_TEMP/release/PeanutsNative-$VERSION-DUO.apk" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Peanuts Native DUO $VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
-          echo "Published $TAG$([ "$DRY_RUN" = true ] && echo ' as a draft')" >> "$GITHUB_STEP_SUMMARY"
+          gh release create "$DUO_TAG" "$RUNNER_TEMP/release/PeanutsNative-$DUO_VERSION-DUO.apk" --repo "$GITHUB_REPOSITORY" --target "$target" \
+            --title "Peanuts Native DUO $DUO_VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+          echo "Published DUO $DUO_VERSION ($DUO_TAG, on upstream $TAG)$([ "$DRY_RUN" = true ] && echo ' as a draft')" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Tell when upstream has an equivalent setting
         if: success() && (steps.equivalent.outputs.found == 'true' || steps.rebase.outputs.merged == 'true')
@@ -340,7 +346,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          title="Stretch build: $TAG not published"
+          title="DUO build: $TAG not published"
           [ -f "$ISSUE" ] || printf '%s\n' "## A step failed" "" "Nothing was published. See the run's log." > "$ISSUE"
           if [ "${{ steps.equivalent.outputs.found }}" = true ]; then
             printf '\n%s\n' "Note: upstream's $TAG seems to have its own companion ratio setting, which may be why this failed. If it does what Stretch does, you can switch back to the official app (installed beside this one) and stop this workflow." >> "$ISSUE"
