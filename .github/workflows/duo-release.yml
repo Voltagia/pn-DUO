@@ -1,12 +1,12 @@
 # Peanuts Native DUO: follows each upstream Peanuts Native release with a build of it that includes this fork's changes, and publishes it as a
 # release of this fork, with this fork's own version (pick.py), which the app's own update check reads (-PpnUpdateRepo, -PpnDuoVersion).
-# Setup: .github/stretch/README.md.
+# Setup: .github/duo/README.md.
 #
 # For a new upstream release it syncs upstream-main to upstream's main, rebases companion-ratio and then main onto the release's tag, runs the Peanuts tests,
 # builds and signs the release APK, and publishes it with the same tag and this fork's own notes (linking upstream's). When a rebase conflicts or a test or the build fails, it
 # publishes nothing and opens an issue: an update without Companion ratio never reaches the device, and the installed build stays as it is.
 #
-# This file and .github/stretch/ exist only on main, never on companion-ratio (the upstream pull request). Scheduled runs use the default
+# This file and .github/duo/ exist only on main, never on companion-ratio (the upstream pull request). Scheduled runs use the default
 # branch's copy, so main, this fork's own branch, is the default branch; upstream's main is mirrored to upstream-main.
 name: duo-release
 
@@ -67,7 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          sparse-checkout: .github/stretch
+          sparse-checkout: .github/duo
       - name: Pick the release, and follow upstream's withdrawn or promoted releases
         id: pick
         env:
@@ -81,7 +81,7 @@ jobs:
           beta=${BETA_INPUT:-$BETA_VAR}; [ "$beta" = true ] || beta=false
           gh api "repos/$UPSTREAM/releases?per_page=50" > "$RUNNER_TEMP/upstream.json"
           gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/mine.json"
-          python3 .github/stretch/pick.py "$RUNNER_TEMP/upstream.json" "$RUNNER_TEMP/mine.json" "$beta" "$TAG_INPUT" "$FORCE" "$RUNNER_TEMP"
+          python3 .github/duo/pick.py "$RUNNER_TEMP/upstream.json" "$RUNNER_TEMP/mine.json" "$beta" "$TAG_INPUT" "$FORCE" "$RUNNER_TEMP"
           cp "$RUNNER_TEMP/notes.md" notes.md 2>/dev/null || true
           if [ "$DRY_RUN" != true ]; then
             while IFS=$'\t' read -r tag state; do
@@ -166,7 +166,7 @@ jobs:
               echo "Files in conflict:"; echo '```'; git diff --name-only --diff-filter=U; echo '```'; echo
               echo "The commit that did not apply:"; echo '```'; git log -1 --format='%h %s' REBASE_HEAD 2>/dev/null || true; echo '```'; echo
               echo "The conflicts:"; echo '```diff'; git diff | head -300; echo '```'; echo
-              echo "To fix it: \`git fetch upstream --tags\`, \`git checkout $branch\`, \`git rebase --onto $onto <old base> $branch\`, resolve, then rebase main onto companion-ratio, push both with \`--force-with-lease\` and run this workflow again (Actions › stretch-release › Run workflow)."
+              echo "To fix it: \`git fetch upstream --tags\`, \`git checkout $branch\`, \`git rebase --onto $onto <old base> $branch\`, resolve, then rebase main onto companion-ratio, push both with \`--force-with-lease\` and run this workflow again (Actions › duo-release › Run workflow)."
             } > "$ISSUE"
             git rebase --abort || true
             exit 1
@@ -263,7 +263,7 @@ jobs:
           NX_SIGN_ALIAS: ${{ secrets.NX_SIGN_ALIAS }}
           NX_SIGN_PASS: ${{ secrets.NX_SIGN_PASS }}
         run: |
-          [ -n "$SIGN_STORE_B64" ] || { printf '%s\n' "## No signing key" "" "Set the NX_SIGN_STORE_B64, NX_SIGN_ALIAS and NX_SIGN_PASS secrets (.github/stretch/README.md)." > "$ISSUE"; exit 1; }
+          [ -n "$SIGN_STORE_B64" ] || { printf '%s\n' "## No signing key" "" "Set the NX_SIGN_STORE_B64, NX_SIGN_ALIAS and NX_SIGN_PASS secrets (.github/duo/README.md)." > "$ISSUE"; exit 1; }
           export NX_SIGN_STORE="$RUNNER_TEMP/release.jks"
           printf '%s' "$SIGN_STORE_B64" | base64 -d > "$NX_SIGN_STORE"
           cd android/app
