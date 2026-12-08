@@ -10,7 +10,7 @@ screen (1280 x 960), such as the Retroid Pocket Duo's.
 |---|---|
 | `upstream-main` | upstream's `main`, exactly. The workflow force-syncs it; never commit to it. |
 | `companion-ratio` | the feature alone, with upstream's default (Fit). This is the branch for the upstream pull request. |
-| `main` | `companion-ratio` plus one personal commit: the default set to Stretch (`CompanionRatio.DEFAULT`), the update source as a Gradle property (`-PpnUpdateRepo`, in `build.gradle` and `Updater.java`), this folder and `.github/workflows/stretch-release.yml`. It is the fork's default branch, because scheduled workflows run from there. |
+| `main` | `companion-ratio` plus one personal commit: the default set to Stretch (`CompanionRatio.DEFAULT`), the update source as a Gradle property (`-PpnUpdateRepo`, in `build.gradle` and `Updater.java`), this folder and `.github/workflows/duo-release.yml`. It is the fork's default branch, because scheduled workflows run from there. |
 
 Everything personal is in the workflow's `env` block: the upstream repository, the application ID suffix (`peanutsstretch`, so the
 app is `dev.nxnative.android.peanutsstretch` and installs beside the official one) and the app's name. The update source is this fork
@@ -26,7 +26,7 @@ upstream.
 
 ## What the workflow does
 
-`stretch-release` runs every 6 hours, and on demand from Actions › stretch-release › Run workflow:
+`duo-release` runs every 6 hours, and on demand from Actions › duo-release › Run workflow:
 
 1. It picks upstream's newest release, by the app's own rules. Pre-releases count only when beta is on: the `beta` input, or else the
    `BETA_UPDATES` repository variable.
@@ -37,7 +37,7 @@ upstream.
    - builds the packer stage and the signed release APK, and checks its package, version and signer
    - pushes the branches
    - publishes a release tagged with the next DUO version (`v1.1.0`), its own notes (what DUO adds, the GPU driver, a link to upstream's notes), and one asset, `PeanutsNative-<version>-DUO.apk`
-3. A conflict, a failing test or a failed build publishes **nothing**. The workflow then opens an issue (titled "Stretch build: <tag>
+3. A conflict, a failing test or a failed build publishes **nothing**. The workflow then opens an issue (titled "DUO build: <tag>
    not published") with the conflict or the log, and your installed build stays as it is. To fix it, rebase by hand (the issue says
    how), push, and run the workflow again.
 4. If upstream withdraws a release, it is withdrawn here too. If upstream promotes a beta to a full release, the same happens here.
@@ -62,14 +62,14 @@ upstream.
    no longer update the installed app: it would have to be uninstalled. A PKCS12 store uses one password for the store and the key,
    which is what `build.gradle` expects (`NX_SIGN_PASS` for both).
    ```powershell
-   keytool -genkeypair -v -keystore "$HOME\peanuts-stretch.jks" -storetype PKCS12 -alias stretch -keyalg RSA -keysize 4096 -validity 36500
+   keytool -genkeypair -v -keystore "$HOME\peanuts-duo.jks" -storetype PKCS12 -alias duo -keyalg RSA -keysize 4096 -validity 36500
    ```
 6. **Add the repository secrets** under Settings › Secrets and variables › Actions:
    - `NX_SIGN_STORE_B64`: the keystore as base64. This copies it to the clipboard:
      ```powershell
-     [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\peanuts-stretch.jks")) | Set-Clipboard
+     [Convert]::ToBase64String([IO.File]::ReadAllBytes("$HOME\peanuts-duo.jks")) | Set-Clipboard
      ```
-   - `NX_SIGN_ALIAS`: `stretch`
+   - `NX_SIGN_ALIAS`: `duo`
    - `NX_SIGN_PASS`: the keystore password
    - `SYNC_TOKEN`: a fine-grained personal access token for this fork only, with **Contents: Read and write** and **Workflows: Read and
      write**. The workflow's own token may not push branches whose commits change `.github/workflows`, and upstream's commits do.
@@ -77,35 +77,35 @@ upstream.
    - `BETA_UPDATES` = `true` to build upstream's pre-releases too.
    - `GIT_NAME` / `GIT_EMAIL` = the identity the rebased commits are committed with. Use a no-reply address: the upstream pull
      request's checks refuse private e-mail addresses in changed files, and a public commit shows its committer.
-8. **First run**: Actions › stretch-release › Run workflow, with **dry_run** ticked. It builds and tests, then publishes a *draft*
+8. **First run**: Actions › duo-release › Run workflow, with **dry_run** ticked. It builds and tests, then publishes a *draft*
    release (drafts are never offered to the app) and pushes no branch. Download the APK from the draft and test it (see below). If it
    is good, run the workflow again without dry_run: the draft is replaced by the real release.
 
 ## First install on the Retroid Pocket Duo
 
-The Stretch build has its own application ID, so it installs **beside** the official app. Nothing of the official app is changed or
+The DUO build has its own application ID, so it installs **beside** the official app. Nothing of the official app is changed or
 lost, and you can go back to it at any time.
 
 1. On the Duo, allow installing from your browser or file manager: Android asks when you open the APK.
 2. Download `PeanutsNative-<version>-DUO.apk` from your fork's release and open it. Or, from a computer: `adb install <apk>`.
 3. Open **Peanuts Native DUO** once and go through its setup. It points at the same game folders: your dumps and `.nup` files are
    shared, not copied.
-4. Bring your built games over. The Stretch build has its own storage (`Android/data/dev.nxnative.android.peanutsstretch`). Pick one way:
-   - **In the apps, per game:** in the official app, hold the game's cover › **Storage** › **Export pack…**. In the Stretch app, open
+4. Bring your built games over. The DUO build has its own storage (`Android/data/dev.nxnative.android.peanutsstretch`). Pick one way:
+   - **In the apps, per game:** in the official app, hold the game's cover › **Storage** › **Export pack…**. In the DUO app, open
      the same game's sheet › **Import pack…** and pick the `.zip`. The game is then ready without a rebuild. If its companion is not
      there, install it from the game's **Game** tab › **Companion** section.
-   - **Or rebuild:** tap the game in the Stretch app and **Build**. The kit is downloaded again, and it takes as long as the first time.
+   - **Or rebuild:** tap the game in the DUO app and **Build**. The kit is downloaded again, and it takes as long as the first time.
    - Built games take space twice while both apps keep them. Uninstalling the official app later, once you no longer need it, gives
      that space back. Do not use Settings › Library › **Free up space** for this: it deletes the original dumps, which both apps use.
-5. Bring your saves over: in the official app, a game's **Saves** tab › **Back up saves**; in the Stretch app, **Saves** › **Import
+5. Bring your saves over: in the official app, a game's **Saves** tab › **Back up saves**; in the DUO app, **Saves** › **Import
    save** › the backup's `.zip` or folder. Backups are on shared storage, so both apps can reach them.
-6. Settings are not shared: set them again in the Stretch app. Settings › Screens › **Companion ratio** already says Stretch to screen.
+6. Settings are not shared: set them again in the DUO app. Settings › Screens › **Companion ratio** already says Stretch to screen.
 7. Check it:
    - A game with a companion fills the whole bottom screen, without the bars.
    - A tap on a companion's button near the left and right edges hits that button.
    - With the CRT filter on the bottom screen, the scanlines cover the whole screen and line up.
    - Switching Companion ratio to Fit brings the bars back once you return to the game, and taps still hit.
-8. From then on, the Stretch app's update check offers each new build from your fork, like the official app's does.
+8. From then on, the DUO app's update check offers each new build from your fork, like the official app's does.
 
 ## Switching back to the official app
 
