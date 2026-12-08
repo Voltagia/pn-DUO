@@ -8,15 +8,18 @@ screen (1280 x 960), such as the Retroid Pocket Duo's.
 
 | Branch | What it holds |
 |---|---|
-| `main` | upstream's `main`, exactly. The workflow force-syncs it; never commit to it. |
+| `upstream-main` | upstream's `main`, exactly. The workflow force-syncs it; never commit to it. |
 | `companion-ratio` | the feature alone, with upstream's default (Fit). This is the branch for the upstream pull request. |
-| `stretch-build` | `companion-ratio` plus one personal commit: the default set to Stretch (`CompanionRatio.DEFAULT`), the update source as a Gradle property (`-PpnUpdateRepo`, in `build.gradle` and `Updater.java`), this folder and `.github/workflows/stretch-release.yml`. It is the fork's default branch, because scheduled workflows run from there. |
+| `main` | `companion-ratio` plus one personal commit: the default set to Stretch (`CompanionRatio.DEFAULT`), the update source as a Gradle property (`-PpnUpdateRepo`, in `build.gradle` and `Updater.java`), this folder and `.github/workflows/stretch-release.yml`. It is the fork's default branch, because scheduled workflows run from there. |
 
 Everything personal is in the workflow's `env` block: the upstream repository, the application ID suffix (`peanutsstretch`, so the
 app is `dev.nxnative.android.peanutsstretch` and installs beside the official one) and the app's name. The update source is this fork
-itself (`$GITHUB_REPOSITORY`). The version is upstream's, unchanged. That matters because the app downloads build kits by its exact
-version, so a suffix such as `0.1.11-stretch` would break game builds. Because the version is the same, the updater also never offers
-a "downgrade".
+itself (`$GITHUB_REPOSITORY`).
+
+Releases have this fork's own version (`pick.py`): 1.0.0 first, then the middle number up for each new upstream release (1.1.0) and the
+last for a release of this fork's changes alone (1.0.1, the workflow's `force`). The app's versionName stays upstream's, because the app
+downloads build kits by its exact version, so a suffix such as `0.1.11-duo` would break game builds. The DUO version goes in as
+`-PpnDuoVersion` (`BuildConfig.PN_RELEASE_VERSION`), which the update check and the changelog compare and show instead.
 
 Only the app's own update check reads this fork. Build kits, the companion catalog, GPU drivers and the About links keep using
 upstream.
@@ -28,12 +31,12 @@ upstream.
 1. It picks upstream's newest release, by the app's own rules. Pre-releases count only when beta is on: the `beta` input, or else the
    `BETA_UPDATES` repository variable.
 2. If this fork has no release with that tag yet, it:
-   - syncs `main`
-   - rebases `companion-ratio` onto the tag, then `stretch-build` onto `companion-ratio`
+   - syncs `upstream-main`
+   - rebases `companion-ratio` onto the tag, then `main` onto `companion-ratio`
    - runs the Peanuts tests (`peanuts.yml`'s checks, plus the update check's tests)
    - builds the packer stage and the signed release APK, and checks its package, version and signer
    - pushes the branches
-   - publishes a release with the same tag, its own notes (what DUO adds, the GPU driver, a link to upstream's notes), and one asset, `PeanutsNative-<version>-DUO.apk`
+   - publishes a release tagged with the next DUO version (`v1.1.0`), its own notes (what DUO adds, the GPU driver, a link to upstream's notes), and one asset, `PeanutsNative-<version>-DUO.apk`
 3. A conflict, a failing test or a failed build publishes **nothing**. The workflow then opens an issue (titled "Stretch build: <tag>
    not published") with the conflict or the log, and your installed build stays as it is. To fix it, rebase by hand (the issue says
    how), push, and run the workflow again.
@@ -49,9 +52,9 @@ upstream.
    git remote add origin https://github.com/<you>/peanuts-native.git
    ```
    ```powershell
-   git push origin companion-ratio stretch-build
+   git push origin companion-ratio main
    ```
-3. **Make `stretch-build` the default branch**: Settings › General › Default branch.
+3. **Make `main` the default branch**: Settings › General › Default branch.
 4. **Turn off upstream's workflows in the fork.** Actions › each of `tests`, `peanuts`, `lint-c`, `lint-python`, `fuzz`, `catalog`,
    `protected-files` › ⋯ › Disable workflow. Otherwise the syncs and rebases start them in your fork, where they only use minutes.
    Then enable Actions for the fork if GitHub asks.

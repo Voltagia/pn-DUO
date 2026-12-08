@@ -1,9 +1,14 @@
-"""Stretch build: which upstream release to build, and which of this fork's releases follow a change upstream made to theirs.
+"""DUO build: which upstream release to build, this fork's version for it, and which of this fork's releases follow a change upstream made to theirs.
 
 Reads upstream's and this fork's releases (the GitHub API's JSON lists) and writes, for the workflow:
-  $GITHUB_OUTPUT  tag, version, prerelease (true/false), build (true/false), why
+  $GITHUB_OUTPUT  tag, version (upstream's tag and version: the rebase, and the app's versionName, which the build kits are fetched by),
+                  duo_tag, duo_version (this fork's own release), prerelease (true/false), build (true/false), why
   notes.md        this build's own release notes (notes()): what DUO adds and a link to upstream's notes of the version (only when build is true)
   flags.tsv       <tag> <draft|prerelease|release>: this fork's releases whose state should follow upstream's (withdrawn, or promoted from beta)
+
+This fork's versions are its own, from 1.0.0: a new upstream release raises the middle number (1.1.0, 1.2.0), a release of this fork's own changes on the
+same upstream release (force) the last one (1.1.1). The app compares them, not upstream's, for its updates (BuildConfig.PN_RELEASE_VERSION). Each release
+names the upstream tag it is built on in its marker (<!-- stretch-build upstream=v0.1.11-1 -->); one from before this scheme is tagged with it.
 
 The rules are the app's own (android/app/src/main/java/dev/nxnative/android/UpdateCheck.java): a release tag is vX.Y.Z or vX.Y.Z.W, either optionally
 followed by -<number>; drafts never count; a pre-release counts only with beta on; the highest version wins. A release needs one .apk asset.
@@ -16,7 +21,7 @@ import re
 import sys
 
 TAG = re.compile(r'[vV]?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?:\.(\d{1,6}))?(?:-\d{1,4})?')
-MARK = '<!-- stretch-build -->'
+MARK = re.compile(r'<!-- stretch-build(?: upstream=(\S+))? -->')
 
 
 def version(tag):
@@ -32,9 +37,9 @@ def has_apk(r):
     return any(a.get('name', '').lower().endswith('.apk') for a in r.get('assets') or [])
 
 
-def notes(v, upstream_url):
+def notes(duo, v, upstream_url, upstream_tag):
     """The release's notes, which the app also shows as its changelog: this fork's own, not a copy of upstream's (the workflow adds the APK's digest and signer)"""
-    return f"""**Peanuts Native DUO {v}** is [Peanuts Native {v}]({upstream_url}) rebuilt with the DUO changes. For the games, fixes and features new in this version, see [upstream's release notes]({upstream_url}).
+    return f"""**Peanuts Native DUO {duo}** is [Peanuts Native {v}]({upstream_url}) with the DUO changes. For the games, fixes and features new in this version, see [upstream's release notes]({upstream_url}).
 
 Install it over your current Peanuts Native DUO. Don't uninstall first: that deletes your saves and built games. It installs beside the official Peanuts Native, with its own data.
 
@@ -51,7 +56,7 @@ Install it over your current Peanuts Native DUO. Don't uninstall first: that del
 
 [Voltagia/turnip-adreno722-duo](https://github.com/Voltagia/turnip-adreno722-duo) is a Turnip (Mesa) build tuned for the Duo's Adreno 722. Pick it under GPU driver, in Settings or in a game's own settings.
 
-{MARK}
+<!-- stretch-build upstream={upstream_tag} -->
 """
 
 
@@ -59,15 +64,23 @@ def main():
     up_path, mine_path, beta, want, force, out = sys.argv[1:7]
     beta, force = beta == 'true', force == 'true'
     up = json.load(open(up_path, encoding='utf-8'))
-    mine = {r['tag_name']: r for r in json.load(open(mine_path, encoding='utf-8'))}
+    # This fork's releases made by this workflow, each with the upstream tag it is built on
+    mine = []
+    for r in json.load(open(mine_path, encoding='utf-8')):
+        m = MARK.search(r.get('body') or '')
+        if m:
+            mine.append((m.group(1) or r['tag_name'], r))
+    duo_versions = [version(r['tag_name']) for _, r in mine if not r.get('draft')]
+    top = max((v for v in duo_versions if v and v[0] >= 1), default=None)
 
     # This fork's releases follow upstream's state: a withdrawn release (a draft again) is withdrawn here too, a beta made a full release is one here too
     flags = []
     by_tag = {r['tag_name']: r for r in up}
-    for tag, r in mine.items():
-        if MARK not in (r.get('body') or '') or r.get('draft'):
+    for up_tag, r in mine:
+        if r.get('draft'):
             continue
-        u = by_tag.get(tag)
+        tag = r['tag_name']
+        u = by_tag.get(up_tag)
         if u is None or u.get('draft'):
             flags.append((tag, 'draft'))
         elif r.get('prerelease') and not u.get('prerelease'):
@@ -90,22 +103,25 @@ def main():
         if best is None or v > best[0]:
             best = (v, r)
 
-    outputs = {'build': 'false', 'tag': '', 'version': '', 'prerelease': 'false', 'why': ''}
+    outputs = {'build': 'false', 'tag': '', 'version': '', 'duo_tag': '', 'duo_version': '', 'prerelease': 'false', 'why': ''}
     if best is None:
         outputs['why'] = f'no upstream release {want or "to build"}' + ('' if beta or want else ' (pre-releases left out: beta is off)')
     else:
         v, r = best
         tag = r['tag_name']
         outputs.update(tag=tag, version=text(v), prerelease='true' if r.get('prerelease') else 'false')
-        had = mine.get(tag)
-        if had is not None and not had.get('draft') and not force:
+        had = any(t == tag and not m.get('draft') for t, m in mine)
+        if had and not force:
             outputs['why'] = f'{tag} is already released here'
         else:
-            outputs['build'] = 'true'
-            outputs['why'] = f'{tag} is new here' if had is None else f'{tag} again ({"a draft here" if had.get("draft") else "forced"})'
+            # The next version: 1.0.0 first; a new upstream release raises the middle number, this fork's own changes on the same one the last
+            duo = (1, 0, 0) if top is None else (top[0], top[1] + 1, 0) if not had else (top[0], top[1], top[2] + 1)
+            duo_text = '.'.join(map(str, duo))
+            outputs.update(build='true', duo_tag=f'v{duo_text}', duo_version=duo_text)
+            outputs['why'] = f'{tag} is new here: DUO {duo_text}' if not had else f'{tag} again (forced): DUO {duo_text}'
             url = r.get('html_url') or f"https://github.com/{os.environ.get('UPSTREAM', 'igawa6/peanuts-native')}/releases/tag/{tag}"
             with open(os.path.join(out, 'notes.md'), 'w', encoding='utf-8') as f:
-                f.write(notes(text(v), url))
+                f.write(notes(duo_text, text(v), url, tag))
     with open(os.environ.get('GITHUB_OUTPUT', os.path.join(out, 'outputs.txt')), 'a', encoding='utf-8') as f:
         for k, val in outputs.items():
             f.write(f'{k}={val}\n')
