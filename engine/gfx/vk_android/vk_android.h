@@ -34,6 +34,8 @@ __attribute__((visibility("default"))) int nxhost_fps(float *out, int n);
 __attribute__((visibility("default"))) void nxhost_framegen_set(int on, int multiplier, int target_rate, int flow_pct);
 __attribute__((visibility("default"))) int nxhost_framegen_status(char *buf, int n);
 __attribute__((visibility("default"))) int nxhost_framegen_enabled(void);   // PEANUTS: requested state, independent of rendering warm-up
+__attribute__((visibility("default"))) void nxhost_framegen_engine_set(int own);   // the chain: 1 own, 0 LSFG; the present rebuilds it on the next frame
+__attribute__((visibility("default"))) int nxhost_framegen_engine(void);   // the chain in use: 1 own, 0 LSFG
 // Where the letterboxed picture sits in the window's free space, never scaled or cropped: x 0 = left, 1 = right; y 0 = top, 1 = bottom (as the user sees it); 0.5 = centred,
 // the default. Taken from the next present; values outside 0..1 are clamped
 __attribute__((visibility("default"))) void nxhost_picture_place(float x, float y);
