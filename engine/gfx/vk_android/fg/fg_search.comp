@@ -1,0 +1,73 @@
+// The own frame generation's block motion search (stage 2): for each 4x4 block
+// of luma texels, the motion between the previous and the current frame, found
+// coarse to fine (level 2 -> 0). Each block tries, in order, the zero vector,
+// the upsampled motion of the coarser level and its four one-texel refinements,
+// and the previous frame pair's motion at the block and its four neighbours
+// (3DRS-style: the spatial neighbours come from the previous pair's field,
+// because this pass's own output is still being written and cannot be read back
+// in the same dispatch), scoring each by the sum of absolute luma differences
+// over the block. Integer texel vectors only; the coarse-to-fine steps give the
+// finer levels their precision, and stage 3's warp samples between texels.
+// The first candidate wins ties, so still areas stay still.
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D curTex;    // current frame's luma at this level
+layout(set = 0, binding = 1) uniform sampler2D prevTex;   // previous frame's luma at this level
+layout(set = 0, binding = 2) uniform sampler2D coarseTex; // coarser level's motion (this pair), in coarser texels
+layout(set = 0, binding = 3) uniform sampler2D prevMotionTex; // previous pair's motion at this level
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D dstImg; // this pair's motion: (x, y, sad, 1)
+
+layout(push_constant) uniform Push {
+    ivec2 lumaSize;  // luma image size at this level, in texels
+    ivec2 gridSize;  // motion grid size (ceil(lumaSize / 4)), in blocks
+    int level;       // 2 coarsest .. 0 finest
+    int hasCoarse;   // 0 at the coarsest level, 1 below it
+} pc;
+
+const int BLOCK = 4;
+
+ivec2 g_best;
+float g_bestSad;
+
+float sad(ivec2 v, ivec2 org) {
+    float s = 0.0;
+    for (int y = 0; y < BLOCK; y++) for (int x = 0; x < BLOCK; x++) {
+        ivec2 p = clamp(org + ivec2(x, y), ivec2(0), pc.lumaSize - 1);
+        ivec2 q = clamp(p + v, ivec2(0), pc.lumaSize - 1);
+        s += abs(texelFetch(curTex, p, 0).r - texelFetch(prevTex, q, 0).r);
+    }
+    return s;
+}
+
+void tryVec(ivec2 v, ivec2 org) {
+    float s = sad(v, org);
+    if (s < g_bestSad) { g_bestSad = s; g_best = v; }
+}
+
+void main() {
+    ivec2 b = ivec2(gl_GlobalInvocationID.xy);   // block index
+    if (b.x >= pc.gridSize.x || b.y >= pc.gridSize.y) return;
+    ivec2 org = b * BLOCK;   // block origin in luma texels
+    g_best = ivec2(0);
+    g_bestSad = sad(g_best, org);
+    // The coarser level's motion, upsampled (one coarser texel is two of this
+    // level's), and its one-texel refinements
+    if (pc.hasCoarse != 0) {
+        ivec2 cb = clamp(b / 2, ivec2(0), textureSize(coarseTex, 0) - 1);
+        ivec2 c = ivec2(texelFetch(coarseTex, cb, 0).rg * 2.0);
+        tryVec(c, org);
+        tryVec(c + ivec2(1, 0), org);
+        tryVec(c + ivec2(-1, 0), org);
+        tryVec(c + ivec2(0, 1), org);
+        tryVec(c + ivec2(0, -1), org);
+    }
+    // The previous pair's motion at this block and its four neighbours
+    ivec2 gs = textureSize(prevMotionTex, 0);
+    tryVec(ivec2(texelFetch(prevMotionTex, b, 0).rg), org);
+    tryVec(ivec2(texelFetch(prevMotionTex, clamp(b + ivec2(1, 0), ivec2(0), gs - 1), 0).rg), org);
+    tryVec(ivec2(texelFetch(prevMotionTex, clamp(b + ivec2(-1, 0), ivec2(0), gs - 1), 0).rg), org);
+    tryVec(ivec2(texelFetch(prevMotionTex, clamp(b + ivec2(0, 1), ivec2(0), gs - 1), 0).rg), org);
+    tryVec(ivec2(texelFetch(prevMotionTex, clamp(b + ivec2(0, -1), ivec2(0), gs - 1), 0).rg), org);
+    imageStore(dstImg, b, vec4(vec2(g_best), g_bestSad, 1.0));
+}
