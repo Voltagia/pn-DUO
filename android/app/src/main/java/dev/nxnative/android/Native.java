@@ -126,6 +126,12 @@ final class Native {
     /** PEANUTS: requested running FG state, including warm-up: 0 off, 1 enabled, -1 unavailable interface. */
     static native int frameGenEnabled();
 
+    /** Frame generation's engine (nxhost_framegen_engine_set): true the own chain, false LSFG. Takes effect on the next frame. */
+    static native void frameGenEngineSet(boolean own);
+
+    /** The engine in use: 1 own, 0 LSFG, -1 when this host has no frame generation. */
+    static native int frameGenEngine();
+
     /** Where the letterboxed picture sits in the window's free space (nxhost_picture_place), never scaled: 0 = left / top, 0.5 = centred, 1 = right / bottom. */
     static native void picturePlace(float x, float y);
 

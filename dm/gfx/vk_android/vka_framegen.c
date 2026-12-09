@@ -5,6 +5,8 @@
 // frame's own timeline value as the present does, and the presents after it read the outputs in queue order behind a full barrier. Off by default; the user's own
 // Lossless.dll (the launcher finds it and passes DM_LSFG_DLL) is read once. Without NX_LSFG (a build without the GPL folder) every call reports "not in this build".
 // The own chain (dm/gfx/vk_android/fg, DM_FG_OWN=1) replaces the LSFG chain with our own shaders and no DLL: stage 1 runs the luma pyramid only and generates nothing.
+// The engine is picked by DM_FG_OWN=1 at launch or by the launcher's setting while the game runs (nxhost_framegen_engine_set); vka_fg_frame reads it every frame and
+// rebuilds the chain on the next frame when it changes, so the switch is live.
 // Settings: DM_LSFG=1, DM_LSFG_MULT=2..4, DM_LSFG_TARGET=0|fps, DM_LSFG_FLOW=0 (auto: the optical flow at the game's own resolution) or 25..100 (%), changed while running by
 // nxhost_framegen_set (the launcher's in-game settings)
 #if defined(__ANDROID__)
@@ -49,6 +51,15 @@ void nxhost_framegen_set(int on, int multiplier, int target_rate, int flow_pct) 
     atomic_store(&g_on, on ? 1 : 0);
     VLOG("frame generation: %s, x%d, target %d fps, flow %d%%", on ? "on" : "off", atomic_load(&g_mult), atomic_load(&g_target), atomic_load(&g_flow));
 }
+
+// The chain to use: 1 the own chain, 0 LSFG. vka_fg_frame reads g_own every frame, so the switch takes effect on the next frame (the rebuild below tears the old chain
+// down and makes the new one); it also applies while frame generation is off, for the next time it is turned on.
+void nxhost_framegen_engine_set(int own) {
+    atomic_store(&g_own, own ? 1 : 0);
+    VLOG("frame generation: engine %s", own ? "own" : "LSFG");
+}
+
+int nxhost_framegen_engine(void) { settings_init(); return atomic_load(&g_own); }
 
 int nxhost_framegen_status(char *buf, int n) {
     settings_init();
@@ -97,13 +108,16 @@ static int device_ok(void) {
 }
 
 static int load(void) {
-    if (F.state) return F.state > 0;
-    if (!device_ok()) return 0;
-    if (atomic_load(&g_own) > 0) {   // the own chain needs no DLL: only the device check above
-        VLOG("frame generation: own chain (stage 1: luma pyramid only)");
+    int own = atomic_load(&g_own) > 0;
+    if (F.state > 0 && (own || F.mods.n > 0)) return 1;   // ready for the selected engine
+    if (F.state < 0 && !own) return 0;                    // LSFG unavailable, already reported
+    if (!F.state && !device_ok()) return 0;               // first try: the device must have what the shaders use
+    if (own) {   // the own chain needs no DLL: only the device check above
+        if (!F.state) VLOG("frame generation: own chain (stage 1: luma pyramid only)");
         F.state = 1;
         return 1;
     }
+    if (F.mods.n > 0) { F.state = 1; return 1; }   // the DLL is already loaded (the engine was switched back to LSFG)
     const char *path = getenv("DM_LSFG_DLL");
     if (!path || !*path) { unavailable("%s", "no Lossless.dll (the launcher looks in Documents/Emulation/bios, Switch2 and the app's files; or pick it in the launcher)"); return 0; }
     uint64_t t0 = now_ns();
