@@ -119,11 +119,14 @@ set_source_files_properties(${HOST}/hle_mod.c PROPERTIES COMPILE_DEFINITIONS "DM
 # engine/gfx without Metal: the NVN front (nvn/*.c), nn::vi, nvdrv, the CPU texture code; the Vulkan replay (engine/gfx/vk_android) answers for the rest
 file(GLOB GFX_C CONFIGURE_DEPENDS ${GFX}/*.c ${GFX}/nvn/*.c ${GFX}/tex/*.c ${GFX}/vk_android/*.c)   # vk_android: the NVN → Vulkan replay
 # Lossless Scaling frame generation (engine/gfx/vk_android/lsfg, ported from Eden): GPL-3.0-or-later, so a libnxhost.so built with it (the default) is GPL-3.0-or-later as a whole
-# (app/README.md, app/NOTICE.md). -DNX_LSFG=OFF (Gradle -PnxLsfg=false) leaves it out: the rest of nxnative is MIT, and vka_framegen.c then reports "not in this build"
+# (app/README.md, app/NOTICE.md). -DNX_LSFG=OFF (Gradle -PnxLsfg=false) leaves it out: the rest of nxnative is MIT, and vka_framegen.c then reports "not in this build".
+# The own frame generation chain (engine/gfx/vk_android/fg) is GPL-3.0-or-later too, and rides the same switch.
 option(NX_LSFG "Lossless Scaling frame generation (GPL-3.0-or-later)" ON)
 if(NX_LSFG)
   file(GLOB LSFG_C CONFIGURE_DEPENDS ${GFX}/vk_android/lsfg/*.c)
   list(APPEND GFX_C ${LSFG_C})
+  file(GLOB FG_C CONFIGURE_DEPENDS ${GFX}/vk_android/fg/*.c)
+  list(APPEND GFX_C ${FG_C})
 endif()
 # ZeroFG frame generation (third_party/zerofg, ZeroFG 1.3.0, used under Apache-2.0: app/NOTICE.md), the frame generator without Lossless.dll (vka_fg_zerofg.c,
 # DM_FG_BACKEND). On by default; -DNX_ZEROFG=OFF (Gradle -PnxZerofg=false) leaves it out. It rides on the LSFG path's pacing (lsfg/lsfg_pacer.c), so NX_LSFG=OFF leaves
