@@ -296,6 +296,12 @@ jobs:
       - name: Push the rebased branches
         if: env.DRY_RUN != 'true'
         run: |
+          # The notes listed CHANGES.md's Next section (pick.py notes()): it becomes this release's own section, so the next release lists only what comes after
+          python3 .github/duo/pick.py roll "$DUO_VERSION"
+          if ! git diff --quiet -- .github/duo/CHANGES.md; then
+            git add .github/duo/CHANGES.md
+            git commit -q -m "DUO $DUO_VERSION: the changes it released, in CHANGES.md"
+          fi
           git push --force-with-lease="companion-ratio:${{ steps.rebase.outputs.old_cr }}" origin companion-ratio
           git push --force-with-lease="main:${{ steps.rebase.outputs.old_sb }}" origin main
           git push origin "refs/tags/$TAG" 2>/dev/null || true   # upstream's tag: the release below is made on it

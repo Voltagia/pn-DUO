@@ -3,7 +3,8 @@
 Reads upstream's and this fork's releases (the GitHub API's JSON lists) and writes, for the workflow:
   $GITHUB_OUTPUT  tag, version (upstream's tag and version: the rebase, and the app's versionName, which the build kits are fetched by),
                   duo_tag, duo_version (this fork's own release), prerelease (true/false), build (true/false), why
-  notes.md        this build's own release notes (notes()): what DUO adds and a link to upstream's notes of the version (only when build is true)
+  notes.md        this build's own release notes (notes()): only what is new since the previous release, from CHANGES.md's Next section, and the
+                  Peanuts Native version it is built on, with a link to upstream's notes when that changed (only when build is true)
   flags.tsv       <tag> <draft|prerelease|release>: this fork's releases whose state should follow upstream's (withdrawn, or promoted from beta)
 
 This fork's versions are its own, from 1.0.0: a new upstream release raises the middle number (1.1.0, 1.2.0), a release of this fork's own changes on the
@@ -14,6 +15,7 @@ The rules are the app's own (android/app/src/main/java/dev/nxnative/android/Upda
 followed by -<number>; drafts never count; a pre-release counts only with beta on; the highest version wins. A release needs one .apk asset.
 
 Usage: python3 pick.py <upstream.json> <mine.json> <beta true|false> <tag or ""> <force true|false> <out dir>
+       python3 pick.py roll <duo version>   (a release published: CHANGES.md's Next becomes that version's section)
 """
 import json
 import os
@@ -37,31 +39,68 @@ def has_apk(r):
     return any(a.get('name', '').lower().endswith('.apk') for a in r.get('assets') or [])
 
 
-def notes(duo, v, upstream_url, upstream_tag):
-    """The release's notes, which the app also shows as its changelog: this fork's own, not a copy of upstream's (the workflow adds the APK's digest and signer)"""
-    return f"""**Peanuts Native DUO {duo}** is [Peanuts Native {v}]({upstream_url}) with the DUO changes. For the games, fixes and features new in this version, see [upstream's release notes]({upstream_url}).
+CHANGES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'CHANGES.md')
+NEXT = re.compile(r'^## Next[ \t]*$', re.M)
 
-Install it over your current Peanuts Native DUO. Don't uninstall first: that deletes your saves and built games. It installs beside the official Peanuts Native, with its own data.
 
-## What DUO adds
+def next_items(path=CHANGES):
+    """The '- ' lines under '## Next' in CHANGES.md: what this fork changed since its last release"""
+    try:
+        body = open(path, encoding='utf-8').read()
+    except OSError:
+        return []
+    m = NEXT.search(body)
+    if not m:
+        return []
+    rest = body[m.end():]
+    stop = re.search(r'^## ', rest, re.M)
+    return [l.rstrip() for l in (rest[:stop.start()] if stop else rest).splitlines() if l.startswith('- ')]
 
-- **Companion ratio:** Fit, Stretch to screen (the default) or Rearrange, for a companion on a second screen of another shape, such as the Retroid Pocket Duo's 4:3 bottom screen. Settings › Screens › Companion ratio, or per game.
-- **Export and Import settings:** Settings › App › Backup.
-- **Use fast cores:** the busiest threads each get a fast core, and the busiest game thread joins the performance hint session.
-- **CPU measurements:** a `[vk] threads` line in the game's log every 5 seconds.
-- **Each DLC pack read on its own** by companions (`aoc<N>:`).
-- **Hades starts on Android 15 and later:** the game is told at most 3 screen images, so it no longer crashes after its first frames ([upstream #2016](https://github.com/igawa6/peanuts-native/pull/2016), not yet in an upstream release).
-- **Updates** come from this fork's releases, a few hours after each upstream release.
 
-## GPU driver
+def roll(duo, path=CHANGES):
+    """A published release: its Next section becomes '## <duo>', and an empty Next starts above it. False when there was no Next"""
+    body = open(path, encoding='utf-8').read()
+    m = NEXT.search(body)
+    if not m:
+        return False
+    items = next_items(path)
+    rest = body[m.end():]
+    stop = re.search(r'^## ', rest, re.M)
+    tail = rest[stop.start():] if stop else ''
+    released = '\n'.join(items) if items else "- No changes of DUO's own: a rebuild on a new Peanuts Native release."
+    body = body[:m.start()] + f'## Next\n\n## {duo}\n\n{released}\n\n' + tail
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(body.rstrip('\n') + '\n')
+    return True
 
-[Voltagia/turnip-adreno722-duo](https://github.com/Voltagia/turnip-adreno722-duo) is a Turnip (Mesa) build tuned for the Duo's Adreno 722. Pick it under GPU driver, in Settings or in a game's own settings.
+
+def notes(duo, v, upstream_url, upstream_tag, prev=None, items=None):
+    """The release's notes, which the app also shows as its changelog: only what is new since this fork's previous release (prev: its version, the upstream
+    version it was built on and that tag), not the whole list of DUO changes, and not a copy of upstream's (the workflow adds the APK's digest and signer)"""
+    items = next_items() if items is None else items
+    base = f'[Peanuts Native {v}]({upstream_url})'
+    if prev is None:
+        head = f'**Peanuts Native DUO {duo}** is the first DUO release, built on {base}.'
+    elif prev[2] == upstream_tag:
+        head = f'**Peanuts Native DUO {duo}** is built on {base}, as DUO {prev[0]} was.'
+    else:
+        head = (f'**Peanuts Native DUO {duo}** is built on {base}; DUO {prev[0]} was on Peanuts Native {prev[1]}. '
+                f'For what is new in Peanuts Native, see [its release notes]({upstream_url}).')
+    listed = '\n'.join(items) if items else "- No changes of DUO's own: this release brings the new Peanuts Native version."
+    return f"""{head}
+
+## New in DUO {duo}
+
+{listed}
 
 <!-- duo-build upstream={upstream_tag} -->
 """
 
 
 def main():
+    if sys.argv[1:2] == ['roll']:   # pick.py roll <duo version>: the release workflow, once it publishes
+        print('CHANGES.md: Next released as ' + sys.argv[2] if roll(sys.argv[2]) else 'CHANGES.md has no Next section')
+        return
     up_path, mine_path, beta, want, force, out = sys.argv[1:7]
     beta, force = beta == 'true', force == 'true'
     up = json.load(open(up_path, encoding='utf-8'))
@@ -73,6 +112,13 @@ def main():
             mine.append((m.group(1) or r['tag_name'], r))
     duo_versions = [version(r['tag_name']) for _, r in mine if not r.get('draft')]
     top = max((v for v in duo_versions if v and v[0] >= 1), default=None)
+    # The previous release (the newest published one): its version and the upstream release it was built on, for the notes
+    prev = None
+    for up_tag, r in mine:
+        dv = version(r['tag_name'])
+        if top is not None and dv == top and not r.get('draft'):
+            uv = version(up_tag)
+            prev = (text(dv), text(uv) if uv else up_tag, up_tag)
 
     # This fork's releases follow upstream's state: a withdrawn release (a draft again) is withdrawn here too, a beta made a full release is one here too
     flags = []
@@ -122,7 +168,7 @@ def main():
             outputs['why'] = f'{tag} is new here: DUO {duo_text}' if not had else f'{tag} again (forced): DUO {duo_text}'
             url = r.get('html_url') or f"https://github.com/{os.environ.get('UPSTREAM', 'igawa6/peanuts-native')}/releases/tag/{tag}"
             with open(os.path.join(out, 'notes.md'), 'w', encoding='utf-8') as f:
-                f.write(notes(duo_text, text(v), url, tag))
+                f.write(notes(duo_text, text(v), url, tag, prev))
     with open(os.environ.get('GITHUB_OUTPUT', os.path.join(out, 'outputs.txt')), 'a', encoding='utf-8') as f:
         for k, val in outputs.items():
             f.write(f'{k}={val}\n')
