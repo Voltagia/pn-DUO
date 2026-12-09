@@ -663,6 +663,24 @@ static long cpu_max_khz(int c) {
     FILE *f = fopen(path, "r"); long v = 0; if (f) { if (fscanf(f, "%ld", &v) != 1) v = 0; fclose(f); }
     return v;
 }
+// PEANUTS DUO: the companion's tick thread to *set (the small cores). The kernel refuses a set with none of the app's cpuset cores (EINVAL): the Retroid Pocket Duo
+// kept the game's process off cpu0-2, the small cores, so the first build of this placement did nothing there (no thread of a whole log ran on them, 2026-12-08).
+// Then the tick goes to the middle cores, *alt (never the fast cores, which stay the replay's), from this call on; the refusal is logged once with its errno.
+// Returns 1 when the thread was placed by this call
+static int place_tick(int tid, cpu_set_t *set, const cpu_set_t *alt, int *on) {
+    cpu_set_t cur;
+    if (!sched_getaffinity(tid, sizeof cur, &cur) && CPU_EQUAL(&cur, set)) return 0;
+    if (!sched_setaffinity(tid, sizeof *set, set)) return 1;
+    int err = errno;
+    if (err != EINVAL || CPU_EQUAL(set, alt)) return 0;   // EPERM, ESRCH (the thread ended): the next call tries again
+    fprintf(stderr, "[nxlaunch] thread placement: the small cores are not the app's (errno %d): the companion's tick thread on the %d middle core(s)\n", err, CPU_COUNT(alt));
+    *set = *alt;
+    if (!sched_getaffinity(tid, sizeof cur, &cur) && CPU_EQUAL(&cur, set)) return 0;
+    if (!sched_setaffinity(tid, sizeof *set, set)) return 1;
+    fprintf(stderr, "[nxlaunch] thread placement: the middle cores refused too (errno %d): the companion's tick thread left to Android\n", errno);
+    *on = 0;
+    return 0;
+}
 JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, jclass cls, jboolean separateMain) {   // PEANUTS
     (void)env; (void)cls;
     static cpu_set_t fast, mid, slow; static int ready, tick_slow;
@@ -682,7 +700,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         // in-play hitches (replay waiting up to 31 ms for the encoder, 2026-12-08). Not when the device has no small cores; PN_PIN_TICK=0 leaves it to Android
         CPU_ZERO(&slow);
         for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k && k * 4 < top * 3) CPU_SET(c, &slow); }
-        { const char *pt = getenv("PN_PIN_TICK"); tick_slow = CPU_COUNT(&slow) > 0 && !(pt && !strcmp(pt, "0")); }
+        { const char *pt = getenv("PN_PIN_TICK"); tick_slow = CPU_COUNT(&slow) > 0 && !CPU_EQUAL(&mid, &fast) && !(pt && !strcmp(pt, "0")); }
         ready = 1;
         fprintf(stderr, "[nxlaunch] thread placement: the replay thread on %d core(s) at %ld MHz, the encoder and the game on %d%s\n",
                 CPU_COUNT(&fast), top / 1000, CPU_COUNT(&mid), CPU_EQUAL(&mid, &fast) ? " (the same: no middle cluster)" : "");
@@ -778,7 +796,7 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
             for (int i = 0; i < nth; i++) {
                 const cpu_set_t *to = th[i].enc || th[i].d * 5 >= (unsigned long long)win ? &mid : th[i].g == 1 ? &mid : &rest;
                 for (int k = 0; k < np; k++) if (pick[k] == i) to = &one[k];
-                if (th[i].g == 3) to = &slow;
+                if (th[i].g == 3) { if (tick_slow) placed += place_tick(th[i].tid, &slow, &mid, &tick_slow); continue; }
                 cpu_set_t cur;
                 if (!sched_getaffinity(th[i].tid, sizeof cur, &cur) && CPU_EQUAL(&cur, to)) continue;
                 if (!sched_setaffinity(th[i].tid, sizeof *to, to)) placed++;
@@ -803,7 +821,8 @@ JNIEXPORT jint JNICALL Java_dev_nxnative_android_Native_pinThreads(JNIEnv *env, 
         if (!g) continue;   // not a placed thread; looked at again next time (a thread may be renamed after it starts)
         // Checked every call, not once: the replay thread starts under the name of the game thread that made it, and Android resets every thread to all cores
         // when it moves the app between foreground and background
-        const cpu_set_t *to = g == 1 ? &replay : g == 3 ? &slow : &mid;
+        if (g == 3) { placed += place_tick(tid, &slow, &mid, &tick_slow); continue; }
+        const cpu_set_t *to = g == 1 ? &replay : &mid;
         if (isolate && !strncmp(name, "0x1001 ", sizeof("0x1001 ") - 1)) to = &main_core;   // PEANUTS
         cpu_set_t cur;
         if (!sched_getaffinity(tid, sizeof cur, &cur) && CPU_EQUAL(&cur, to)) continue;
