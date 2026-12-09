@@ -335,6 +335,10 @@ public final class PeanutsPrefs {
      *  ({@link #tvPlay}) comes first: with it on, the game goes to the TV and the companion stays on the device */
     public static boolean tvCompanion(Context c) { return of(c).getBoolean("tv_companion", false); }
     public static void tvCompanion(Context c, boolean on) { of(c).edit().putBoolean("tv_companion", on).apply(); }
+    /** DUO: Settings › Screens › Cover the launcher (dev.peanuts.CompanionCover): while the companion shows on the device's second screen, a black activity
+     *  under it stops Android's launcher there. On by default */
+    public static boolean coverLauncher(Context c) { return of(c).getBoolean("cover_launcher", true); }
+    public static void coverLauncher(Context c, boolean on) { of(c).edit().putBoolean("cover_launcher", on).apply(); }
 
     /** Settings › Screens › Companion beside the game (CompanionBeside, #1013): on a device with one screen, with a controller connected, the companion shows
      *  beside the game. On by default */
