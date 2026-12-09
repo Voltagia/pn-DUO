@@ -855,7 +855,7 @@ static uint64_t fpslocker_reserve(module_t *m,uint64_t size) {
     const char *spec=getenv("DM_FPSLOCKER_PLAN");if (!spec || !*spec) return size;
     struct fpw_plan *p=calloc(1,sizeof *p);if (!p) die("FPSLocker plan allocation");
     int n=fpw_plan_parse(spec,m->build_id,p);if (n<0) die("FPSLocker plan is malformed");
-    if (!n) { free(p);die("FPSLocker code plan does not match main build %s",m->build_id); }
+    if (!n) { free(p);LOG("[RED] FPSLocker code plan has no rows for main build %s: started without it (the game runs at its own frame rate)",m->build_id);return size; }   // from Cherry Native 325: another build of the game starts
     int owned=getenv("DM_FPSLOCKER_OWNED") && !strcmp(getenv("DM_FPSLOCKER_OWNED"),"1");
     m->fpslocker_plan=p;m->fpslocker_active=!owned;m->fpslocker_clock=p->clock;
     if (!owned && p->aux) { m->fpslocker_code_off=size;m->fpslocker_data_off=size+FPW_AUX_PAGE;size+=2*FPW_AUX_PAGE; }
