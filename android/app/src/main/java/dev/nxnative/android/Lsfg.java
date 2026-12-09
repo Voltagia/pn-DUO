@@ -19,16 +19,17 @@ import java.io.OutputStream;
 import java.util.List;
 
 /**
- * Lossless Scaling frame generation (LSFG): the user's own Lossless.dll and the settings. The DLL is never part of the APK: the launcher looks for it in a few known places on
- * the phone's storage (it has All files access), takes the first it finds, and keeps a copy in the app's private files; the user can also pick it by hand. The host reads
- * the copy (DM_LSFG_DLL) and the settings (DM_LSFG*), and takes changes made while the game runs through Native.frameGenSet.
+ * Frame generation: two engines and the settings. Lossless Scaling (LSFG) uses the user's own Lossless.dll, which is never part of the APK: the launcher looks for it in a
+ * few known places on the phone's storage (it has All files access), takes the first it finds, and keeps a copy in the app's private files; the user can also pick it by
+ * hand. The own engine runs the fork's own chain (dm/gfx/vk_android/fg) and needs no DLL. The host reads the copy (DM_LSFG_DLL) and the settings (DM_LSFG*, DM_FG_OWN),
+ * and takes changes made while the game runs through Native.frameGenSet and Native.frameGenEngineSet.
  */
 final class Lsfg {
     private Lsfg() {}
 
     /** The places looked in, in order; then the app's own folders */
     static final String[] KNOWN = {"/storage/emulated/0/Documents/Emulation/bios/Lossless.dll", "/storage/emulated/0/Switch2/Lossless.dll", "/storage/emulated/0/Download/Lossless.dll"};
-    static final int[] MULTS = {2, 3, 4}, TARGETS = {0, 60, 90, 120}, FLOWS = {25, 50, 75, 100};
+    static final int[] MULTS = {2, 3, 4}, TARGETS = {0, 60, 90, 120}, FLOWS = {25, 50, 75, 100}, ENGINES = {1, 0};   // the engine: 1 own, 0 Lossless
 
     static File privateCopy(Context c) { return new File(c.getFilesDir(), "lsfg/Lossless.dll"); }
 
@@ -37,6 +38,8 @@ final class Lsfg {
     /** On or off for one game: its own (the game's page, the in-game panel), else Settings'. Only on / off is per game; the other three are for every game */
     static boolean on(Context c, String titleId) { return titleId == null ? on(c) : prefs(c).getBoolean(Prefs.gameKey("lsfg", titleId), on(c)); }
     static void on(Context c, String titleId, boolean v) { prefs(c).edit().putBoolean(titleId == null ? "lsfg" : Prefs.gameKey("lsfg", titleId), v).commit(); }
+    static int engine(Context c) { return prefs(c).getInt("lsfg_engine", 0); }   // 0 Lossless, 1 own
+    static boolean own(Context c) { return engine(c) == 1; }
     static int multiplier(Context c) { return prefs(c).getInt("lsfg_mult", 2); }
     static int target(Context c) { return prefs(c).getInt("lsfg_target", 0); }
     /** Motion estimation resolution, % of the picture: 50 by default (at 1280x720 on an Adreno 740, 3x at the game's own 33 fps where 100 % was not worth one
@@ -103,6 +106,7 @@ final class Lsfg {
         File dll = find(c);
         if (dll != null) env.add("DM_LSFG_DLL=" + dll.getPath());
         env.add("DM_LSFG=" + (on(c, titleId) ? 1 : 0));
+        env.add("DM_FG_OWN=" + (own(c) ? 1 : 0));
         env.add("DM_LSFG_MULT=" + multiplier(c));
         env.add("DM_LSFG_TARGET=" + target(c));
         env.add("DM_LSFG_FLOW=" + flow(c));
@@ -122,21 +126,21 @@ final class Lsfg {
         return g;
     }
 
-    /** The settings rows (main screen dialog and the in-game panel); apply runs after each change (in game: Native.frameGenSet). titleId: the game whose own on / off the
-     *  switch keeps (the in-game panel), null for Settings'. Returns the status line (null without LSFG in this build) */
+    /** The settings rows (main screen dialog and the in-game panel); apply runs after each change (in game: Native.frameGenSet and Native.frameGenEngineSet). titleId: the game whose own on / off the switch keeps (the in-game panel), null for Settings'. Returns the status line (null without LSFG in this build) */
     static TextView rows(Context c, LinearLayout box, String status, String titleId, Runnable apply) {
         TextView head = new TextView(c);
-        head.setText("Frame generation (Lossless Scaling, your own Lossless.dll)");
+        head.setText("Frame generation");
         head.setPadding(0, 24, 0, 0);
         box.addView(head);
         if (!BuildConfig.NX_LSFG) { TextView t = new TextView(c); t.setText(dev.peanuts.smooth.DevView.panel(c, "Not in this build (built with -PnxLsfg=false)."));   /* PEANUTS: Developer view off: player words */ box.addView(t); return null; }
-        // The options only where they apply: everything below the switch only with frame generation on; the frames per game frame only with a fixed rate (with a
-        // target the multiplier follows the target)
-        LinearLayout opts = new LinearLayout(c), fixed = new LinearLayout(c);
-        opts.setOrientation(LinearLayout.VERTICAL); fixed.setOrientation(LinearLayout.VERTICAL);
-        Runnable vis = () -> { opts.setVisibility(on(c, titleId) ? View.VISIBLE : View.GONE); fixed.setVisibility(target(c) == 0 ? View.VISIBLE : View.GONE); };
+        // The options only where they apply: everything below the switch only with frame generation on; the target, the frames per game frame, the motion
+        // resolution and the mode only for the Lossless engine (the own engine runs its own chain and ignores them in stage 1); the frames per game frame
+        // only with a fixed rate (with a target the multiplier follows the target)
+        LinearLayout opts = new LinearLayout(c), fixed = new LinearLayout(c), lsfgOnly = new LinearLayout(c);
+        opts.setOrientation(LinearLayout.VERTICAL); fixed.setOrientation(LinearLayout.VERTICAL); lsfgOnly.setOrientation(LinearLayout.VERTICAL);
+        Runnable vis = () -> { opts.setVisibility(on(c, titleId) ? View.VISIBLE : View.GONE); fixed.setVisibility(target(c) == 0 ? View.VISIBLE : View.GONE); lsfgOnly.setVisibility(on(c, titleId) && engine(c) == 0 ? View.VISIBLE : View.GONE); };
         CheckBox on = new CheckBox(c);
-        on.setText("Frame generation (LSFG)");
+        on.setText("Frame generation");
         on.setChecked(on(c, titleId));
         on.setOnCheckedChangeListener((b, v) -> { on(c, titleId, v); vis.run(); apply.run(); });
         box.addView(on);
@@ -145,17 +149,20 @@ final class Lsfg {
         st.setText(status);
         st.setTextSize(12);
         box.addView(st);
-        TextView l2 = new TextView(c); l2.setText("Target frame rate"); opts.addView(l2);
-        opts.addView(choice(c, TARGETS, target(c), new String[]{"Fixed", "60", "90", "120"}, v -> { prefs(c).edit().putInt("lsfg_target", v).commit(); vis.run(); apply.run(); }));
+        TextView l0 = new TextView(c); l0.setText("Engine"); opts.addView(l0);
+        opts.addView(choice(c, ENGINES, engine(c), new String[]{"Own", "Lossless"}, v -> { prefs(c).edit().putInt("lsfg_engine", v).commit(); vis.run(); apply.run(); }));
+        TextView l2 = new TextView(c); l2.setText("Target frame rate"); lsfgOnly.addView(l2);
+        lsfgOnly.addView(choice(c, TARGETS, target(c), new String[]{"Fixed", "60", "90", "120"}, v -> { prefs(c).edit().putInt("lsfg_target", v).commit(); vis.run(); apply.run(); }));
         TextView l1 = new TextView(c); l1.setText("Frames per game frame"); fixed.addView(l1);
         fixed.addView(choice(c, MULTS, multiplier(c), new String[]{"2x", "3x", "4x"}, v -> { prefs(c).edit().putInt("lsfg_mult", v).commit(); apply.run(); }));
-        opts.addView(fixed);
-        TextView l3 = new TextView(c); l3.setText("Motion estimation resolution (lower is faster)"); opts.addView(l3);
-        opts.addView(choice(c, FLOWS, flow(c), new String[]{"25%", "50%", "75%", "100%"}, v -> { prefs(c).edit().putInt("lsfg_flow", v).commit(); apply.run(); }));
+        lsfgOnly.addView(fixed);
+        TextView l3 = new TextView(c); l3.setText("Motion estimation resolution (lower is faster)"); lsfgOnly.addView(l3);
+        lsfgOnly.addView(choice(c, FLOWS, flow(c), new String[]{"25%", "50%", "75%", "100%"}, v -> { prefs(c).edit().putInt("lsfg_flow", v).commit(); apply.run(); }));
         TextView mode = new TextView(c);   // Eden ports only the performance shader set (lossless_dll.h PerformanceShader); the quality set would need its own chain
         mode.setText(dev.peanuts.smooth.DevView.panel(c, "Mode: performance (the only shader set Eden's LSFG uses)"));   // PEANUTS: Developer view off: player words
         mode.setTextSize(12);
-        opts.addView(mode);
+        lsfgOnly.addView(mode);
+        opts.addView(lsfgOnly);
         box.addView(opts);
         vis.run();
         return st;
@@ -164,6 +171,7 @@ final class Lsfg {
     static void push(Context c, String titleId) {
         boolean enabled = on(c, titleId);
         dev.peanuts.display.RunningDisplayMode.beforeFrameGeneration(c, enabled);   // PEANUTS: release the window request before enabling FG
+        Native.frameGenEngineSet(own(c));
         Native.frameGenSet(enabled, multiplier(c), target(c), flow(c));
     }
 }
