@@ -35,8 +35,13 @@ upstream.
    - rebases `companion-ratio` onto the tag, then `main` onto `companion-ratio`
    - runs the Peanuts tests (`peanuts.yml`'s checks, plus the update check's tests)
    - builds the packer stage and the signed release APK, and checks its package, version and signer
-   - pushes the branches
-   - publishes a release tagged with the next DUO version (`v1.1.0`), its own notes (what DUO adds, the GPU driver, a link to upstream's notes), and one asset, `PeanutsNative-<version>-DUO.apk`
+   - renames the **Next** section of [CHANGES.md](CHANGES.md) to the new version, starts an empty Next, and pushes the branches
+   - publishes a release tagged with the next DUO version (`v1.1.0`), with one asset, `PeanutsNative-<version>-DUO.apk`, and its own notes: only what is
+     new since the previous release (the Next items, and the Peanuts Native version with a link to upstream's notes when that changed), never the whole
+     list of DUO changes
+
+   With each change a player would notice, add a `- ` line under Next in CHANGES.md, in the same commit. A dry run lists Next in its draft and changes
+   nothing.
 3. A conflict, a failing test or a failed build publishes **nothing**. The workflow then opens an issue (titled "DUO build: <tag>
    not published") with the conflict or the log, and your installed build stays as it is. To fix it, rebase by hand (the issue says
    how), push, and run the workflow again.
