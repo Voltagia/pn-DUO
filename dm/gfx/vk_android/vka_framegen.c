@@ -4,7 +4,8 @@
 // each held for an equal share of the game's measured frame interval (display timing). The work is one command buffer per game frame on the replay's queue: it waits for the
 // frame's own timeline value as the present does, and the presents after it read the outputs in queue order behind a full barrier. Off by default; the user's own
 // Lossless.dll (the launcher finds it and passes DM_LSFG_DLL) is read once. Without NX_LSFG (a build without the GPL folder) every call reports "not in this build".
-// The own chain (dm/gfx/vk_android/fg, DM_FG_OWN=1) replaces the LSFG chain with our own shaders and no DLL: stage 1 runs the luma pyramid only and generates nothing.
+// The own chain (dm/gfx/vk_android/fg, DM_FG_OWN=1) replaces the LSFG chain with our own shaders and no DLL: stage 2 runs the luma pyramid, the motion search and
+// the still mask, and generates nothing.
 // The engine is picked by DM_FG_OWN=1 at launch or by the launcher's setting while the game runs (nxhost_framegen_engine_set); vka_fg_frame reads it every frame and
 // rebuilds the chain on the next frame when it changes, so the switch is live.
 // Settings: DM_LSFG=1, DM_LSFG_MULT=2..4, DM_LSFG_TARGET=0|fps, DM_LSFG_FLOW=0 (auto: the optical flow at the game's own resolution) or 25..100 (%), changed while running by
@@ -113,7 +114,7 @@ static int load(void) {
     if (F.state < 0 && !own) return 0;                    // LSFG unavailable, already reported
     if (!F.state && !device_ok()) return 0;               // first try: the device must have what the shaders use
     if (own) {   // the own chain needs no DLL: only the device check above
-        if (!F.state) VLOG("frame generation: own chain (stage 1: luma pyramid only)");
+        if (!F.state) VLOG("frame generation: own chain (stage 2: motion search + still mask)");
         F.state = 1;
         return 1;
     }
@@ -191,7 +192,7 @@ static int rebuild_now(VkExtent2D e, int flow);
 static int rebuild(VkExtent2D e, int flow) { vka_gate_host_stall(1); int ok = rebuild_now(e, flow); vka_gate_host_stall(0); return ok; }
 static int rebuild_now(VkExtent2D e, int flow) {
     teardown();
-    if (atomic_load(&g_own) > 0) {   // the own chain writes no outputs in stage 1
+    if (atomic_load(&g_own) > 0) {   // the own chain writes no outputs in stage 2
         uint64_t t0 = now_ns();
         F.own = fg_chain_new(e);
         if (!F.own) { teardown(); return 0; }
@@ -211,13 +212,18 @@ static int rebuild_now(VkExtent2D e, int flow) {
 
 // DM_LSFG_DUMP=<n> (live; set it again to another value to dump again): the next n game frames that generate write their chain's images and their generated frames as
 // PNGs into the DM_CTL folder (lsfg-<count>-<name>.png), after the frame generation's submission is done; the present waits for it (a diagnostic: the frame hitches).
+// With the own chain, which generates nothing yet, it dumps the next n frames' chain images instead (inputs, luma, motion, still).
 // RGBA8 as it is, R8 as grey, RGBA16F (motion) channel by channel as grey around 128 scaled to the largest magnitude, logged
 static float half_f(uint16_t h) {
     uint32_t s = h >> 15, e = h >> 10 & 31, m = h & 1023; float v = e == 0 ? m / 16777216.0f : e == 31 ? 65504.0f : (1.0f + m / 1024.0f) * (float)(1u << e) / 32768.0f;
     return s ? -v : v;
 }
 static void fg_dump(unsigned k, uint64_t count, size_t ng) {
-    lsfg_dbg_img im[16]; int n = lsfg_chain_debug_images(F.chain, im, 12);
+    lsfg_dbg_img im[16]; int n;
+    if (F.own) {   // the own chain's images (fg_dbg_img has the same layout): inputs, luma, motion, still
+        fg_dbg_img fim[15]; int fn = fg_chain_debug_images(F.own, fim, 15);
+        n = 0; for (int i = 0; i < fn && n < 16; i++) im[n++] = (lsfg_dbg_img){fim[i].img, fim[i].ext, fim[i].fmt, fim[i].name};
+    } else n = lsfg_chain_debug_images(F.chain, im, 12);
     for (size_t g = 0; g < ng && n < 16; g++) { static const char *gn[3] = {"gen0", "gen1", "gen2"}; im[n++] = (lsfg_dbg_img){F.out[g]->img, F.ext, VK_FORMAT_R8G8B8A8_UNORM, gn[g]}; }
     VkDeviceSize off[16], tot = 0;
     for (int i = 0; i < n; i++) { int bpp = im[i].fmt == VK_FORMAT_R8_UNORM ? 1 : im[i].fmt == VK_FORMAT_R16G16B16A16_SFLOAT ? 8 : 4; off[i] = tot; tot += ((VkDeviceSize)im[i].ext.width * im[i].ext.height * bpp + 255) & ~(VkDeviceSize)255; }
@@ -282,7 +288,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         return 0;
     }
     if (!load()) { vka_fps_fg(-1, 1); return 0; }
-    int own = atomic_load(&g_own) > 0;   // the own chain: luma only, no frames generated (stage 1)
+    int own = atomic_load(&g_own) > 0;   // the own chain: luma, motion search and still mask, no frames generated (stage 2)
     // The game's frame period is never shorter than the host's frame limit allows (hle_fpslock.c): a game that asks for interval 1 (16.7 ms) but is held to 30 fps has two
     // refreshes of a 60 Hz panel a frame, room for one generated frame, and its output rate is 60, not 120. Donkey Kong Bananza's presents ride the host's tick
     // (DM_PRESENT_INTERVAL=display, 8.3 ms at 120 Hz) whatever its limit
@@ -290,7 +296,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     { int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0; if (lim > 0 && period < 1.0 / lim) period = 1.0 / lim; }
     // The window's frame rate: a shorter output period at once, a longer one only after it held for 2 s. DKB switches its own present interval between 1 and 2 (60 and
     // 30 fps) many times a minute, and each switch would change the panel's mode (120 <-> 60 Hz); the generated frames are paced by hold, not by the panel's rate.
-    // The own chain generates nothing in stage 1, so it leaves the game's output period alone.
+    // The own chain generates nothing in stage 2, so it leaves the game's output period alone.
     if (!own) {
         double want = target > 0 ? 1.0 / target : period / (mult < 2 ? 2 : mult > 4 ? 4 : mult), tnow = mono_s();
         if (F.out_period <= 0 || want < F.out_period - 1e-4) { F.out_period = want; F.longer_since = 0; }
@@ -327,7 +333,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     // DM_VK_FG_REFRESH_CAP=0: no cap (a driver whose display timing reports a refresh the panel does not run at)
     uint64_t rns = VKA_ENV("DM_VK_FG_REFRESH_CAP", 1) ? vka_refresh_ns() : 0;
     uint64_t count = F.count;
-    // The own chain needs no pacing in stage 1: the luma pyramid runs every frame and nothing is generated
+    // The own chain needs no pacing in stage 2: the luma pyramid, motion search and still mask run every frame and nothing is generated
     vka_fg_pace_out po = {0};
     int warm, capped; size_t ng;
     if (own) { F.count++; warm = 1; capped = 0; ng = 0; }
@@ -366,7 +372,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{cx, cy, 0}, {cx + cw, cy + ch, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {cw, ch, 1}}};
         vk.vkCmdBlitImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, input, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
     }
-    if (own) fg_chain_shared(F.own, cb, count);   // stage 1: the luma pyramid, every frame
+    if (own) fg_chain_shared(F.own, cb, count);   // stage 2: the luma pyramid, motion search and still mask, every frame
     else if (warm) lsfg_chain_shared(F.chain, cb, count);
     if (!own) for (size_t g = 0; g < ng; g++) lsfg_chain_generate(F.chain, cb, count, ng, g);
     vka_barrier(cb);   // the outputs for the presents after this
@@ -380,7 +386,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("frame generation submission %d", r); ng = 0; }
     { static int last, left; int d = VKA_ENV("DM_LSFG_DUMP", 0);   // (see fg_dump)
       if (d != last) { last = d; left = d > 0 ? d : 0; }
-      if (left > 0 && ng) { left--; fg_dump(k, count, ng); } }
+      if (left > 0 && (ng || own)) { left--; fg_dump(k, count, ng); } }
     for (size_t g = 0; g < ng; g++) gen[g] = F.out[g];
     F.prev_ng = ng;   // PEANUTS(upstream-candidate)
     double interval = po.interval;
@@ -389,7 +395,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     static int was_capped;
     if (atomic_exchange(&g_state, st2) != st2 || (st2 == 2 && capped != was_capped)) {
         char why[96]; snprintf(why, sizeof why, "on, the display runs at %.0f Hz: no refresh left for a generated frame", rns ? 1e9 / (double)rns : 0.0);
-        reason("%s", own ? "own chain (stage 1): luma pyramid only, no frames generated" : st2 == 1 ? "generating" : capped ? why : "on, waiting for a steady frame rate");
+        reason("%s", own ? "own chain (stage 2): motion search + still mask, no frames generated" : st2 == 1 ? "generating" : capped ? why : "on, waiting for a steady frame rate");
         static int ncap; if (st2 == 2 && capped && ncap++ < 4) VLOG("frame generation: not generating, %s (game frame period %.1f ms, measured %.1f ms)", why + 4, period * 1e3, F.pacer.smoothed_interval * 1e3);
         static int logged; if (st2 == 1 && !logged) { logged = 1; VLOG("frame generation: first %zu generated frame(s), game frame interval %.1f ms", ng, interval * 1e3); }
     }
