@@ -37,7 +37,7 @@ public final class LibrarySettings {
     public static final int REQ_MOD_FOLDER = 69, REQ_MOD_ZIP = 70;
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static String fontsState;   // "Reading the firmware…" and what came of it, while the rows show
-    private static PUi.Setting keysRow, fontsRow, directNspRow, companionsRow, themeRow, hapticsRow, motionRow, soundsRow, swapRow, tvRow, tvCompanionRow, besideRow, bottomRow, gamesRow, ratioRow, smoothRow, mixAudioRow, devRow, homeViewRow, rescanRow;
+    private static PUi.Setting keysRow, fontsRow, directNspRow, companionsRow, themeRow, hapticsRow, motionRow, soundsRow, swapRow, tvRow, tvCompanionRow, coverRow, besideRow, bottomRow, gamesRow, ratioRow, smoothRow, mixAudioRow, devRow, homeViewRow, rescanRow;
     private static Activity rowsOf;
     private static boolean rescanAsked;   // Rescan was tapped: its row says what the scan found
 
@@ -163,6 +163,13 @@ public final class LibrarySettings {
         tvCompanionRow = new PUi.Setting(a, "", "Companion on a TV", null).toggle(a, PeanutsPrefs.tvCompanion(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.tvCompanion(a, on); refreshRows(); });
         tvCompanionRow.view.setOnClickListener(v -> { if (tvCompanionRow.toggle.isEnabled()) tvCompanionRow.toggle.toggle(); });
         card.addView(tvCompanionRow.view);
+        // DUO: Cover the launcher (dev.peanuts.CompanionCover): only on a device with a second screen of its own, where the companion shows over Android's launcher
+        coverRow = null;
+        if (dev.peanuts.Companion.hasSecondDisplay(a)) {
+            coverRow = new PUi.Setting(a, "", "Cover the launcher", null).toggle(a, PeanutsPrefs.coverLauncher(a), (b, on) -> { Feel.toggled(b, on); PeanutsPrefs.coverLauncher(a, on); refreshRows(); });
+            coverRow.view.setOnClickListener(v -> coverRow.toggle.toggle());
+            card.addView(coverRow.view);
+        }
         // Companion beside the game (dev.peanuts.CompanionBeside): only on a device without a second screen, where it shares the one screen with the game.
         // No emoji: its tile is Peanuts' "beside" icon, "screen-landscape" while it is off (SettingsSections)
         besideRow = null;
@@ -347,6 +354,9 @@ public final class LibrarySettings {
                     : PeanutsPrefs.tvCompanion(a) ? "On: while you play on this device, a connected TV or monitor shows the companion."
                     : "Off: the companion stays on this device.");
         }
+        if (coverRow != null) coverRow.value(PeanutsPrefs.coverLauncher(a)
+                ? "On: while the companion is on the second screen, Android's launcher under it is stopped. Less work for the device during play."
+                : "Off: the launcher keeps running under the companion. From the next game start.");
         if (ratioRow != null) ratioRow.value(dev.peanuts.CompanionRatio.describe(dev.peanuts.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.CompanionRatio.GLOBAL))
                 + " A game's Companion section can choose for that game.");
         if (gamesRow != null) {

@@ -127,6 +127,7 @@ public final class Companion {
         tell(decidingGame, "away");
         if (screenUp) { screenUp = false; CompanionScreen.close(); Log.i(TAG, "the game left the foreground: the companion's screen is closed until it is back"); }
         GameScreen.away();
+        coverDown("the game left the foreground");
         if (shown != null) {
             // Hidden, not dismissed: a window made again came back black until the companion drew something new (its page is only sent when it changes)
             try { shown.hide(); } catch (RuntimeException ignored) {}
@@ -203,8 +204,8 @@ public final class Companion {
             case ScreenPlace.SHOW:
                 if (hidden) return;   // a four-finger tap hid it (toggleScreen)
                 if (shown != null) {
-                    if (shown.isShowing()) return;
-                    try { shown.show(); try { Bridge.present(true); } catch (UnsatisfiedLinkError ignored) {} return; }
+                    if (shown.isShowing()) { coverUp(game); return; }
+                    try { shown.show(); try { Bridge.present(true); } catch (UnsatisfiedLinkError ignored) {} coverUp(game); return; }
                     catch (RuntimeException e) { Log.w(TAG, "companion not shown again: " + e); shown = null; }   // its display went away meanwhile
                 }
                 if (!screenUp || !screenPage) show(game, decidingGameName, dm);   // nothing up (back from the background, or Android closed CompanionScreen: Recents, Home), or only the black screen of a game on the TV
@@ -227,6 +228,7 @@ public final class Companion {
 
     /** The companion's windows closed, to be shown again on another display */
     private static void closeWindows() {
+        coverDown("the companion's window closes");
         if (screenUp) { screenUp = false; CompanionScreen.close(); }
         if (shown != null) {
             try { shown.dismiss(); } catch (RuntimeException ignored) {}
@@ -402,6 +404,7 @@ public final class Companion {
             if (screenIsUp()) {
                 hidden = true;
                 GameScreen.away();
+                coverDown("four-finger tap");
                 if (shown != null) {
                     try { shown.hide(); } catch (RuntimeException ignored) {}
                     try { Bridge.present(false); } catch (UnsatisfiedLinkError ignored) {}   // as away(): the runtime is told, held fingers are released
@@ -439,6 +442,7 @@ public final class Companion {
         hidden = false;
         screenUp = false;
         screenPage = false;
+        coverGoneCount = 0; coverOpenedAt = 0;
         tvRun = game.getIntent().getBooleanExtra(Screens.TV, false);
         home = displayOf(game);
         movedHomeAt = 0;
@@ -461,6 +465,7 @@ public final class Companion {
                 Log.i(TAG, "display " + id + " went away");
                 if (id == home && screenUp) { screenUp = false; CompanionScreen.close(); Log.i(TAG, "the game's display went away: the built-in screen is cleared before Android moves the game there"); }   // the black screen, or the page (shown again where it belongs, below)
                 if (id == home) home = Display.INVALID_DISPLAY;   // the clip-on screen or the TV came off: the game stays where Android puts it (the built-in display)
+                if (CompanionCover.displayId() == id) coverDown("its display went away");
                 if (allowed && shown != null && shown.getDisplay().getDisplayId() == id) { shown = null; show(game, gameName, dm); }
                 if (!allowed) { GameScreen.close(); if (!away) openPage(game); }
                 CompanionBeside.update();   // the TV that had the companion went: beside the game again at once
@@ -496,7 +501,7 @@ public final class Companion {
         ui.removeCallbacksAndMessages(null);
         if (held != null) { GameHold.stop(held); held = null; }
         if (shown != null) { try { shown.dismiss(); } catch (RuntimeException ignored) {} shown = null; }
-        screenUp = false; screenPage = false; tvRun = false; CompanionScreen.close();
+        screenUp = false; screenPage = false; tvRun = false; CompanionScreen.close(); CompanionCover.close();
         if (listenerDm != null && listener != null) { try { listenerDm.unregisterDisplayListener(listener); } catch (RuntimeException ignored) {} }
         listener = null; listenerDm = null;   // unregistered: the listener holds the game activity, and DisplayManager's listeners outlive it
     }
@@ -556,6 +561,7 @@ public final class Companion {
             shown = new CompanionPresentation(game, d, gameName);
             shown.show();
             Log.i(TAG, "companion on display " + d.getDisplayId() + " \"" + d.getName() + "\"");
+            coverUp(game);
             wanted = -1;
             GameScreen.closeSoon();
             tell(game, "shown");
@@ -564,6 +570,55 @@ public final class Companion {
             shown = null;
             settle(game);
         }
+    }
+
+    // ---------- DUO: the launcher covered under the companion (CompanionCover) ----------
+    /** When CompanionCover was last started (uptime), 0: not in this run */
+    private static long coverOpenedAt;
+    /** How often this run's cover went away without Companion closing it (Home or Recents on its display); after COVER_GONE_MAX it is not started again */
+    private static int coverGoneCount;
+    private static final int COVER_GONE_MAX = 3;
+
+    /** Whether CompanionCover should be up now: Settings › Screens › Cover the launcher, and the companion's Presentation showing on one of the device's own
+     *  screens (never a TV: its picture is the TV's own business, and the default display takes no Presentation) */
+    static boolean coverWanted(android.content.Context c) {
+        if (stopped || away || hidden || shown == null || !shown.isShowing() || coverGoneCount >= COVER_GONE_MAX || !PeanutsPrefs.coverLauncher(c)) return false;
+        Display d = shown.getDisplay();
+        return d != null && d.isValid() && d.getDisplayId() != Display.DEFAULT_DISPLAY && Screens.ownScreen(c, d);
+    }
+
+    /** CompanionCover on the companion's display, under its Presentation, unless it is there already or still on its way */
+    private static void coverUp(Activity game) {
+        if (game == null || game.isFinishing() || game.isDestroyed() || !coverWanted(game)) return;
+        int id = shown.getDisplay().getDisplayId();
+        if (CompanionCover.current != null) {
+            if (CompanionCover.displayId() == id) return;   // up (or resumed behind Recents: Android brings it back with its task)
+            coverDown("the companion moved to display " + id);
+        }
+        if (coverOpenedAt != 0 && SystemClock.uptimeMillis() - coverOpenedAt < SCREEN_OPENING_MS) return;   // started a moment ago: not created yet
+        try {
+            coverOpenedAt = SystemClock.uptimeMillis();
+            game.startActivity(new android.content.Intent(game, CompanionCover.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                            | android.content.Intent.FLAG_ACTIVITY_NO_ANIMATION),
+                    android.app.ActivityOptions.makeBasic().setLaunchDisplayId(id).toBundle());
+            Log.i(TAG, "launcher covered on display " + id + " under the companion (Settings › Screens › Cover the launcher)");
+        } catch (RuntimeException e) { Log.w(TAG, "the launcher was not covered on display " + id + ": " + e); }
+    }
+
+    /** CompanionCover closed: Android's own screen comes back there (the companion goes, or is hidden) */
+    private static void coverDown(String why) {
+        if (CompanionCover.current == null) return;
+        CompanionCover.close();
+        coverOpenedAt = 0;
+        Log.i(TAG, "launcher cover closed: " + why);
+    }
+
+    /** CompanionCover went away without coverDown: Home or Recents on its display. It comes back with the game's next return to the front, a few times a run */
+    static void coverGone() {
+        if (stopped) return;
+        coverOpenedAt = 0;
+        if (++coverGoneCount >= COVER_GONE_MAX) Log.i(TAG, "the launcher cover was closed on its display " + coverGoneCount + " times: it stays off for this run");
+        else Log.i(TAG, "the launcher cover was closed on its display: it comes back when the game is in front again");
     }
 
     /** The companion's display: one of the device's own screens that the game is not on, never a TV (dev.peanuts.Screens, #358). With the game on the built-in,
