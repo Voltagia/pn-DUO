@@ -206,7 +206,7 @@ public final class CompanionSection {
                 choices[0] = "Use global setting (" + dev.peanuts.CompanionRatio.label(global) + ")";
                 System.arraycopy(ratios, 0, choices, 1, ratios.length);
                 body.addView(ui.setting("📐", "Companion ratio", pick == 0 ? "Global setting: " + dev.peanuts.CompanionRatio.label(global) : dev.peanuts.CompanionRatio.label(pick - 1),
-                        v -> new AlertDialog.Builder(c).setTitle("Companion ratio").setSingleChoiceItems(choices, pick, (d, w) -> {
+                        v -> new dev.peanuts.ui.Sheet(c).setTitle("Companion ratio").setSingleChoiceItems(choices, pick, (d, w) -> {
                             dev.peanuts.ui.Feel.picked(d);
                             companionRatio(c, titleId, w == 0 ? dev.peanuts.CompanionRatio.GLOBAL : dev.peanuts.CompanionRatio.value(w - 1));
                             d.dismiss();

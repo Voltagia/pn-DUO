@@ -178,7 +178,7 @@ public final class LibrarySettings {
             ratioRow = new PUi.Setting(a, "📐", "Companion ratio", v -> {
                 int now = dev.peanuts.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.CompanionRatio.GLOBAL);
                 String[] choices = dev.peanuts.CompanionRatio.labels();
-                new AlertDialog.Builder(a).setTitle("Companion ratio").setSingleChoiceItems(choices, now, (d, w) -> {
+                new dev.peanuts.ui.Sheet(a).setTitle("Companion ratio").setSingleChoiceItems(choices, now, (d, w) -> {
                     Feel.picked(d);
                     PeanutsPrefs.companionRatio(a, w);
                     d.dismiss();
