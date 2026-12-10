@@ -2,7 +2,6 @@ package dev.peanuts.settings;
 
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.AlertDialog;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -124,7 +123,7 @@ public final class SettingsBackup extends Activity {
         if (b.files.isEmpty()) { tell("That settings file holds no settings."); return; }
         String from = b.made.length() >= 10 ? " saved on " + b.made.substring(0, 10) : "";
         String other = b.app.isEmpty() || b.app.equals(getPackageName()) ? "" : "\n\nIt was saved by another install (" + b.app + ").";
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        new dev.peanuts.ui.Sheet(this)
                 .setTitle("Import settings?")
                 .setMessage("This replaces the app's settings and every game's own settings with the " + b.keys() + " in this file" + from + "." + other
                         + "\n\nYour games, saves, keys, firmware and drivers stay as they are. The app starts again when it is done.")
@@ -153,7 +152,7 @@ public final class SettingsBackup extends Activity {
             ok &= e.commit();
         }
         if (!ok) { tell("Some settings could not be written. Try again."); return; }
-        Toast.makeText(getApplicationContext(), "Settings imported. Starting again…", Toast.LENGTH_SHORT).show();
+        dev.peanuts.ui.Toasts.makeText(getApplicationContext(), "Settings imported. Starting again…", Toast.LENGTH_SHORT).show();
         restart();
     }
 
@@ -170,9 +169,9 @@ public final class SettingsBackup extends Activity {
     }
 
     private void tell(String text) {
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle("Import settings").setMessage(text)
+        new dev.peanuts.ui.Sheet(this).setTitle("Import settings").setMessage(text)
                 .setPositiveButton(android.R.string.ok, (d, w) -> finish()).setOnCancelListener(d -> finish()).show();
     }
 
-    private void say(String text) { Toast.makeText(getApplicationContext(), text, Toast.LENGTH_LONG).show(); }
+    private void say(String text) { dev.peanuts.ui.Toasts.makeText(getApplicationContext(), text, Toast.LENGTH_LONG).show(); }
 }
