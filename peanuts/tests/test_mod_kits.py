@@ -34,7 +34,7 @@ public class Context {
     public InputStream open(String path) throws IOException { return new FileInputStream(new File(assets, path)); }
 }''',
     'dev/nxnative/android/BuildConfig.java': '''package dev.nxnative.android;
-public final class BuildConfig { public static final String NX_KITS = "bundled", VERSION_NAME = "0.1.11", NX_KITS_KEY = "key", NX_PROFILES = "", NX_DMSH_VK_CHAIN = ""; public static final boolean NX_MOD_KITS = true; }''',
+public final class BuildConfig { public static final String NX_KITS = "bundled", VERSION_NAME = "0.1.11", NX_KITS_KEY = "key", NX_PROFILES = "", NX_DMSH_VK_CHAIN = "", PN_UPDATE_REPO = ""; public static final boolean NX_MOD_KITS = true; }''',
 }
 
 
