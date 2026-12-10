@@ -95,7 +95,7 @@ static double mono_s(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &
 // command buffer and one after the barrier that closes it, read once the slot's fence is done; "[vk] frame generation GPU" every 5 s. It covers the copy of the
 // game frame in, the shared work (lumas and motion, or LSFG's) and every generated frame.
 static struct { VkQueryPool qp; int ok; double ns; PFN_vkCmdResetQueryPool reset; PFN_vkCmdWriteTimestamp write; PFN_vkGetQueryPoolResults get;
-                int on[NFG], ng[NFG], own; double sum, max, t0; unsigned n, ngen; } FT = {.ok = -1};
+                int on[NFG], ng[NFG], st[NFG], own; double sum, max, t0; unsigned n, ngen, nst; } FT = {.ok = -1};
 static int ft_init(void) {
     if (FT.ok >= 0) return FT.ok;
     FT.ok = 0;
@@ -111,16 +111,70 @@ static int ft_init(void) {
 static void ft_read(unsigned k, int own) {   // slot k's fence is done: its two timestamps are there
     if (k >= NFG || !FT.on[k]) return;
     FT.on[k] = 0;
-    if (own != FT.own) { FT.own = own; FT.sum = FT.max = 0; FT.n = FT.ngen = 0; FT.t0 = 0; }   // the engine changed: a new window
+    if (own != FT.own) { FT.own = own; FT.sum = FT.max = 0; FT.n = FT.ngen = FT.nst = 0; FT.t0 = 0; }   // the engine changed: a new window
     uint64_t t[2];
     if (FT.get(V.dev, FT.qp, 2 * k, 2, sizeof t, t, sizeof t[0], VK_QUERY_RESULT_64_BIT) || t[1] < t[0]) return;
     double ms = (double)(t[1] - t[0]) * FT.ns / 1e6, now = mono_s();
-    FT.sum += ms; FT.n++; FT.ngen += (unsigned)FT.ng[k]; if (ms > FT.max) FT.max = ms;
+    FT.sum += ms; FT.n++; FT.ngen += (unsigned)FT.ng[k]; FT.nst += (unsigned)FT.st[k]; if (ms > FT.max) FT.max = ms;
     if (!FT.t0) FT.t0 = now;
     if (now - FT.t0 >= 5.0) {
-        VLOG("frame generation GPU (%s): %.2f ms a game frame on average, at most %.2f ms, over %u game frames and %u generated frames",
-             own ? "EmuFlow" : "Lossless", FT.sum / FT.n, FT.max, FT.n, FT.ngen);
-        FT.sum = FT.max = 0; FT.n = FT.ngen = 0; FT.t0 = now;
+        VLOG("frame generation GPU (%s): %.2f ms a game frame on average, at most %.2f ms, over %u game frames and %u generated frames; %u game frames still (no generation)",
+             own ? "EmuFlow" : "Lossless", FT.sum / FT.n, FT.max, FT.n, FT.ngen, FT.nst);
+        FT.sum = FT.max = 0; FT.n = FT.ngen = FT.nst = 0; FT.t0 = now;
+    }
+}
+
+// DUO: DM_FG_STILL (live, default 1): no frame generation while the picture is still. Each game frame the GPU blits the window texture to a 160x90 thumbnail and copies
+// it to host memory (57.6 KB); the CPU compares it with the previous one once that submission is done (no wait: the slot's fence, checked without blocking). After
+// STILL_RUN game frames in a row with at most STILL_MAX of the 14,400 thumbnail pixels changed by more than STILL_DIFF in a channel, the chain's work (shared and
+// generated frames) is skipped and the game frame is shown for its whole period, so a still menu or dialogue costs neither the chain's GPU time nor the generated
+// presents. The first changed reading ends it; the next game frame runs the shared work without generating (the chain's own history catches up) and generation
+// goes on after it. The reading lags a game frame or so: the first one or two game frames of new motion are shown without a generated frame in between. A change
+// in a small part of the picture (a cursor) that the thumbnail misses is still shown on every game frame, only without a generated frame in between
+enum { ST_W = 160, ST_H = 90, STILL_RUN = 3, STILL_DIFF = 4, STILL_MAX = 72 };
+static struct { int ok, inited; VkImage img; VkDeviceMemory imem, bmem; VkBuffer buf; uint8_t *map; uint8_t last[ST_W * ST_H * 4]; int have_last;
+                int pend[NFG]; uint64_t seq[NFG], next, sub; int run, changed, skipping, resume; unsigned stills, entered; } S = {.ok = -1};
+static int st_init(void) {
+    if (S.ok >= 0) return S.ok;
+    S.ok = 0;
+    VkFormatProperties fp; vk.vkGetPhysicalDeviceFormatProperties(V.pd, VK_FORMAT_R8G8B8A8_UNORM, &fp);
+    if (!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) || !(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_TRANSFER_SRC_BIT)) { VLOG("frame generation still check: no RGBA8 blit target"); return 0; }
+    VkImageCreateInfo ii = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = {ST_W, ST_H, 1}, .mipLevels = 1, .arrayLayers = 1,
+                            .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};
+    if (vk.vkCreateImage(V.dev, &ii, NULL, &S.img)) { VLOG("frame generation still check: no thumbnail image"); return 0; }
+    VkMemoryRequirements mr; vk.vkGetImageMemoryRequirements(V.dev, S.img, &mr);
+    VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0)};
+    if (ai.memoryTypeIndex == UINT32_MAX || vk.vkAllocateMemory(V.dev, &ai, NULL, &S.imem) || vk.vkBindImageMemory(V.dev, S.img, S.imem, 0)) { VLOG("frame generation still check: no thumbnail memory"); return 0; }
+    VkBufferCreateInfo bi = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO, .size = (VkDeviceSize)NFG * ST_W * ST_H * 4, .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT, .sharingMode = VK_SHARING_MODE_EXCLUSIVE};
+    if (vk.vkCreateBuffer(V.dev, &bi, NULL, &S.buf)) { VLOG("frame generation still check: no readback buffer"); return 0; }
+    vk.vkGetBufferMemoryRequirements(V.dev, S.buf, &mr);
+    const VkMemoryPropertyFlags hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    uint32_t t = vka_mem_type(mr.memoryTypeBits, hv | VK_MEMORY_PROPERTY_HOST_CACHED_BIT, 0);   // cached: the CPU reads it
+    if (t == UINT32_MAX) t = vka_mem_type(mr.memoryTypeBits, hv, 0);
+    VkMemoryAllocateInfo ba = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = t};
+    void *m = NULL;
+    if (t == UINT32_MAX || vk.vkAllocateMemory(V.dev, &ba, NULL, &S.bmem) || vk.vkBindBufferMemory(V.dev, S.buf, S.bmem, 0) || vk.vkMapMemory(V.dev, S.bmem, 0, VK_WHOLE_SIZE, 0, &m) || !m) {
+        VLOG("frame generation still check: no host memory for the readback"); return 0; }
+    S.map = m; S.ok = 1;
+    VLOG("frame generation still check: on (DM_FG_STILL=0 off): a %dx%d thumbnail a game frame, no generation after %d unchanged game frames", ST_W, ST_H, STILL_RUN);
+    return 1;
+}
+static void st_reset(void) { S.run = S.changed = S.skipping = S.resume = 0; S.have_last = 0; for (int i = 0; i < NFG; i++) S.pend[i] = 0; S.next = S.sub; }
+static void st_poll(void) {   // the readings of finished submissions, in submission order, without waiting
+    for (;;) {
+        int j = -1; for (int i = 0; i < NFG; i++) if (S.pend[i] && S.seq[i] == S.next) j = i;
+        if (j < 0 || vk.vkGetFenceStatus(V.dev, F.fr[j].fence) != VK_SUCCESS) return;
+        S.pend[j] = 0; S.next++;
+        const uint8_t *px = S.map + (size_t)j * ST_W * ST_H * 4;
+        if (S.have_last) {
+            int n = 0;
+            for (int i = 0; i < ST_W * ST_H && n <= STILL_MAX; i++) {
+                const uint8_t *a = px + 4 * i, *b = S.last + 4 * i;
+                if (abs(a[0] - b[0]) > STILL_DIFF || abs(a[1] - b[1]) > STILL_DIFF || abs(a[2] - b[2]) > STILL_DIFF) n++;
+            }
+            if (n <= STILL_MAX) S.run++; else { S.run = 0; S.changed = 1; }
+        }
+        memcpy(S.last, px, sizeof S.last); S.have_last = 1;
     }
 }
 static void unavailable(const char *why, const char *a) { F.state = -1; reason(why, a); atomic_store(&g_state, -1); VRED("frame generation unavailable: %s", g_reason); }
@@ -175,6 +229,7 @@ static void teardown(void) {
         F.out[i] = NULL;
     }
     lsfg_pacer_reset(&F.pacer); F.count = 0; F.warm_streak = 0; F.prev_ng = 0; F.out_period = 0; F.longer_since = 0;   // PEANUTS(upstream-candidate)
+    st_reset();   // DUO: the still check starts again (the slots' fences are idle now)
 }
 
 // An output as a vka_img, so the present shows it as it shows the window texture (blit or the rotated copy) and keeps it alive while it reads it
@@ -370,6 +425,18 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     // PEANUTS(upstream-candidate): break FIFO/display_timing slowdown feedback loop in vka_fg_pace_step
     vka_fg_pace_out po = vka_fg_pace_step(&F.pacer, &F.count, &F.warm_streak, LSFG_MAX_GENERATIONS, mult, target, period, rns, mono_s(), F.prev_ng, acq_s, game_wait_s);
     int warm = po.warm, capped = po.capped; size_t ng = po.ng;
+    int still_on = VKA_ENV("DM_FG_STILL", 1) && st_init(), still_skip = 0, still_resume = 0;   // DUO: no generation while the picture is still (see st_init)
+    if (!still_on) { if (S.skipping || S.resume || S.have_last) st_reset(); }
+    else {
+        st_poll();
+        if (S.skipping && S.changed) { S.skipping = 0; S.resume = 1; S.run = 0;
+            if (S.entered <= 8 || !(S.entered & 63)) VLOG("frame generation: the picture moves again after %u still game frames: generating from the next one", S.stills); }
+        else if (!S.skipping && S.run >= STILL_RUN) { S.skipping = 1; S.stills = 0; S.entered++;
+            if (S.entered <= 8 || !(S.entered & 63)) VLOG("frame generation: the picture is still (%d game frames unchanged): not generating until it changes (%u times so far)", STILL_RUN, S.entered); }
+        S.changed = 0;
+        if (S.skipping) { still_skip = 1; S.stills++; ng = 0; }
+        else if (S.resume) { S.resume = 0; still_resume = 1; ng = 0; }
+    }
     { static int was_thr, nthr;
       if (po.throttled && (!was_thr || nthr < 4) && nthr < 16) {
           nthr++;
@@ -387,6 +454,8 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     }
     vk.vkWaitForFences(V.dev, 1, &F.fr[k].fence, VK_TRUE, UINT64_MAX);
     ft_read(k, own);   // DUO: this slot's last frame generation GPU time
+    if (S.ok > 0) st_poll();   // DUO: and its still-check reading (done now), before the readback slot is written again
+    if (S.ok > 0 && S.pend[k]) { S.pend[k] = 0; S.next = S.seq[k] + 1; }   // (a reading never left behind: the ones after it are read in order)
     if (F.fr[k].held) { vka_tex_drop(F.fr[k].held); F.fr[k].held = NULL; }
     vk.vkResetFences(V.dev, 1, &F.fr[k].fence);
     VkCommandBuffer cb = F.fr[k].cb; vk.vkResetCommandBuffer(cb, 0);
@@ -402,7 +471,25 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{cx, cy, 0}, {cx + cw, cy + ch, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {cw, ch, 1}}};
         vk.vkCmdBlitImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, input, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
     }
-    if (own) fg_chain_shared(F.own, cb, count);   // the luma pyramid, motion search and still mask, every frame
+    int thumb = 0;
+    if (still_on && k < NFG) {   // DUO: the still check's thumbnail of this game frame (see st_init)
+        VkImageMemoryBarrier ib = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = 0, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
+                                   .oldLayout = S.inited ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED, .newLayout = VK_IMAGE_LAYOUT_GENERAL,
+                                   .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = S.img, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+        vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &ib);
+        S.inited = 1;
+        VkImageBlit tb = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{cx, cy, 0}, {cx + cw, cy + ch, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {ST_W, ST_H, 1}}};
+        vk.vkCmdBlitImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, S.img, VK_IMAGE_LAYOUT_GENERAL, 1, &tb, VK_FILTER_LINEAR);
+        VkMemoryBarrier mb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT};
+        vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 1, &mb, 0, NULL, 0, NULL);
+        VkBufferImageCopy bc = {.bufferOffset = (VkDeviceSize)k * ST_W * ST_H * 4, .imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .imageExtent = {ST_W, ST_H, 1}};
+        vk.vkCmdCopyImageToBuffer(cb, S.img, VK_IMAGE_LAYOUT_GENERAL, S.buf, 1, &bc);
+        VkMemoryBarrier hb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
+        vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &hb, 0, NULL, 0, NULL);
+        thumb = 1;
+    }
+    if (still_skip) { }   // DUO: a still picture: none of the chain's work (the input copy above stays, for the pair after it)
+    else if (own) fg_chain_shared(F.own, cb, count);   // the luma pyramid, motion search and still mask, every frame
     else if (warm) lsfg_chain_shared(F.chain, cb, count);
     if (own) for (size_t g = 0; g < ng; g++) fg_chain_generate(F.own, cb, count, ng, g);
     else for (size_t g = 0; g < ng; g++) lsfg_chain_generate(F.chain, cb, count, ng, g);
@@ -415,6 +502,8 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
                        .commandBufferCount = 1, .pCommandBuffers = &cb};
     pthread_mutex_lock(&V.qmu); VkResult r = vk.vkQueueSubmit(V.q, 1, &si, F.fr[k].fence); pthread_mutex_unlock(&V.qmu);
     F.fr[k].held = im;   // the window texture stays alive until this submission is done
+    if (thumb && !r) { S.pend[k] = 1; S.seq[k] = S.sub++; }   // DUO: its still-check reading, taken in order once the fence is done
+    if (k < NFG) FT.st[k] = still_skip;
     if (r) { static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8) VRED("frame generation submission %d", r); ng = 0; if (k < NFG) FT.on[k] = 0; }
     { static int last, left; int d = VKA_ENV("DM_LSFG_DUMP", 0);   // (see fg_dump)
       if (d != last) { last = d; left = d > 0 ? d : 0; }
@@ -427,7 +516,8 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     static int was_capped;
     if (atomic_exchange(&g_state, st2) != st2 || (st2 == 2 && capped != was_capped)) {
         char why[96]; snprintf(why, sizeof why, "on, the display runs at %.0f Hz: no refresh left for a generated frame", rns ? 1e9 / (double)rns : 0.0);
-        reason("%s", own ? (st2 == 1 ? "EmuFlow (stage 3): generating frames" : capped ? why : "EmuFlow (stage 3): on, waiting for a steady frame rate") : st2 == 1 ? "generating" : capped ? why : "on, waiting for a steady frame rate");
+        if (st2 == 2 && (still_skip || still_resume)) reason("%s", "on: the picture is still, no frame generated");
+        else reason("%s", own ? (st2 == 1 ? "EmuFlow (stage 3): generating frames" : capped ? why : "EmuFlow (stage 3): on, waiting for a steady frame rate") : st2 == 1 ? "generating" : capped ? why : "on, waiting for a steady frame rate");
         static int ncap; if (st2 == 2 && capped && ncap++ < 4) VLOG("frame generation: not generating, %s (game frame period %.1f ms, measured %.1f ms)", why + 4, period * 1e3, F.pacer.smoothed_interval * 1e3);
         static int logged; if (st2 == 1 && !logged) { logged = 1; VLOG("frame generation: first %zu generated frame(s), game frame interval %.1f ms", ng, interval * 1e3); }
     }
