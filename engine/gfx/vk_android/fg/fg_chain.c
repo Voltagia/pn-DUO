@@ -3,18 +3,17 @@
 
 // The own frame generation chain: our own motion-search frame generation, written
 // from scratch (same idea as Lemon FG: a luma pyramid, a block motion search and a
-// warp), with no Lossless Scaling code and no DLL. Stage 2 adds the motion search
-// and the still mask to stage 1's luma pyramid: per game frame, the motion between
-// the previous and the current frame, found coarse to fine over the pyramid
-// (fg_search.comp), and a mask of the blocks that barely changed (fg_still.comp),
-// so stage 3's warp can keep still content in place. The interface mirrors
-// lsfg_chain (lsfg/lsfg.h): vka_framegen.c drives either chain.
+// warp), with no Lossless Scaling code and no DLL. Stage 3 adds the warp: per game
+// frame, the generated frames between the previous and the current frame, sampled
+// along the block motion (fg_generate.comp), still blocks unwarped. The interface
+// mirrors lsfg_chain (lsfg/lsfg.h): vka_framegen.c drives either chain.
 #if defined(__ANDROID__)
 #include "../vka.h"
 #include "fg_chain.h"
 #include "fg_luma_spv.h"
 #include "fg_search_spv.h"
 #include "fg_still_spv.h"
+#include "fg_generate_spv.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -29,8 +28,10 @@ enum { FG_SLOTS = 2, FG_SETS = FG_LEVELS * FG_SLOTS };
 enum { FG_NIMG = FG_SLOTS * (1 + FG_LEVELS) + 2 * FG_LEVELS + 1, FG_BLOCK = 4 };
 // Descriptor sets: the luma sets, one search set per (level, slot parity) and
 // one still set per slot parity (the search and still read this frame's and the
-// previous frame's luma, so the sets are per parity)
-enum { FG_NSETS = FG_SETS + FG_LEVELS * FG_SLOTS + FG_SLOTS };
+// previous frame's luma, so the sets are per parity), and one generate set per
+// (slot parity, generation) (which input is the previous frame, and which
+// output the generation writes)
+enum { FG_NSETS = FG_SETS + FG_LEVELS * FG_SLOTS + FG_SLOTS + FG_SLOTS * FG_MAX_GENERATIONS };
 
 typedef struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkExtent2D ext; VkFormat fmt; } fimg;
 typedef struct { VkDescriptorSetLayout dsl; VkPipelineLayout pl; VkPipeline pipe; } fpass;
@@ -45,6 +46,10 @@ struct fg_chain {
     VkDescriptorSet search_sets[FG_LEVELS][FG_SLOTS];   // [level][this frame's slot]
     fpass still_pass;
     VkDescriptorSet still_sets[FG_SLOTS];   // [this frame's slot]
+    fpass gen_pass;
+    VkDescriptorSet gen_sets[FG_SLOTS][FG_MAX_GENERATIONS];   // [this frame's slot][generation]
+    VkImage gen_outs[FG_MAX_GENERATIONS];
+    VkImageView gen_out_views[FG_MAX_GENERATIONS];
     fimg *frames[FG_SLOTS];
     fimg *luma[FG_SLOTS][FG_LEVELS];
     fimg *motion[FG_LEVELS];        // this frame pair's motion, per level
@@ -112,6 +117,8 @@ typedef struct { int32_t src_w, src_h, dst_w, dst_h, level, has_coarse; } fpush_
 _Static_assert(sizeof(fpush_search) == 24, "search push constants");
 typedef struct { int32_t src_w, src_h, dst_w, dst_h; float thresh; } fpush_still;
 _Static_assert(sizeof(fpush_still) == 20, "still push constants");
+typedef struct { int32_t src_w, src_h, grid_w, grid_h; float t; } fpush_generate;
+_Static_assert(sizeof(fpush_generate) == 20, "generate push constants");
 static void pass_new(fg_chain *c, fpass *p, const uint32_t *spv, size_t spv_bytes, int nbind, uint32_t push_bytes, const char *name) {
     if (c->bad) return;
     VkDescriptorSetLayoutBinding bs[5];
@@ -163,15 +170,16 @@ static void cbar(VkCommandBuffer cb) {   // one compute pass's writes before the
 }
 
 // ---------- The chain ----------
-fg_chain *fg_chain_new(VkExtent2D ext) {
+fg_chain *fg_chain_new(VkExtent2D ext, VkImage outs[FG_MAX_GENERATIONS], VkImageView out_views[FG_MAX_GENERATIONS]) {
     if (!fk_load()) return NULL;
     fg_chain *c = calloc(1, sizeof *c);
     if (!c) return NULL;
     c->ext = ext;
+    for (int g = 0; g < FG_MAX_GENERATIONS; g++) { c->gen_outs[g] = outs[g]; c->gen_out_views[g] = out_views[g]; }
 
     // Descriptor pool and sampler: one sampler per luma set, four per search
-    // set, two per still set; one storage image per set
-    VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, FG_SETS + 4 * FG_LEVELS * FG_SLOTS + 2 * FG_SLOTS},
+    // set, two per still set, four per generate set; one storage image per set
+    VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, FG_SETS + 4 * FG_LEVELS * FG_SLOTS + 2 * FG_SLOTS + 4 * FG_SLOTS * FG_MAX_GENERATIONS},
                                   {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, FG_NSETS}};
     VkDescriptorPoolCreateInfo pi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = FG_NSETS, .poolSizeCount = 2, .pPoolSizes = ps};
     if (vk.vkCreateDescriptorPool(V.dev, &pi, NULL, &c->pool)) { VRED("fg: descriptor pool"); c->bad = 1; }
@@ -231,7 +239,20 @@ fg_chain *fg_chain_new(VkExtent2D ext) {
         set_write(c, c->still_sets[s], c->samp, srcs, 2, c->still ? c->still->view : VK_NULL_HANDLE);
     }
 
-    // Every image in GENERAL layout, once
+    // Generate pass and one descriptor set per (this frame's slot, generation):
+    // the previous and the current frame, this pair's level-0 motion and the
+    // still mask, and the generation's output image
+    pass_new(c, &c->gen_pass, vka_fg_generate_comp, sizeof vka_fg_generate_comp, 5, sizeof(fpush_generate), "generate");
+    for (int s = 0; s < FG_SLOTS && !c->bad; s++) {
+        for (int g = 0; g < FG_MAX_GENERATIONS; g++) {
+            c->gen_sets[s][g] = set_new(c, &c->gen_pass);
+            VkImageView srcs[4] = {c->frames[1 - s] ? c->frames[1 - s]->view : VK_NULL_HANDLE, c->frames[s] ? c->frames[s]->view : VK_NULL_HANDLE,
+                                   c->motion[0] ? c->motion[0]->view : VK_NULL_HANDLE, c->still ? c->still->view : VK_NULL_HANDLE};
+            set_write(c, c->gen_sets[s][g], c->samp, srcs, 4, c->gen_out_views[g]);
+        }
+    }
+
+    // Every image in GENERAL layout, once (the outputs too)
     if (!c->bad) {
         VkCommandPoolCreateInfo cpi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = V.qf};
         VkCommandBuffer cb = VK_NULL_HANDLE;
@@ -243,6 +264,7 @@ fg_chain *fg_chain_new(VkExtent2D ext) {
         if (!r) r = vk.vkBeginCommandBuffer(cb, &cbi);
         if (!r) {
             for (int i = 0; i < c->nimg; i++) vka_img_barrier(cb, c->imgs[i].img, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
+            for (int g = 0; g < FG_MAX_GENERATIONS; g++) vka_img_barrier(cb, c->gen_outs[g], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);
             // The motion and still images start at zero (still vectors, moving
             // mask) rather than undefined contents
             VkClearColorValue z = {{0.0f, 0.0f, 0.0f, 0.0f}};
@@ -282,6 +304,7 @@ void fg_chain_free(fg_chain *c) {
     pass_free(&c->luma_pass);
     pass_free(&c->search_pass);
     pass_free(&c->still_pass);
+    pass_free(&c->gen_pass);
     if (c->pool) fk.vkDestroyDescriptorPool(V.dev, c->pool, NULL);
     if (c->cpool) fk.vkDestroyCommandPool(V.dev, c->cpool, NULL);
     if (c->samp) vk.vkDestroySampler(V.dev, c->samp, NULL);
@@ -349,8 +372,19 @@ void fg_chain_shared(fg_chain *c, VkCommandBuffer cb, uint64_t count) {
     barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 }
 
-// Stage 2: no generation yet
+// Generation gen of ngen between frames count - 1 and count, into outs[gen]:
+// the warp at time (gen + 1) / (ngen + 1) (gen 0 is the earliest, shown first),
+// still blocks unwarped. The motion and still mask are this pair's, written by
+// fg_chain_shared just before this in the same command buffer
 void fg_chain_generate(fg_chain *c, VkCommandBuffer cb, uint64_t count, size_t ngen, size_t gen) {
-    (void)c; (void)cb; (void)count; (void)ngen; (void)gen;
+    unsigned slot = (unsigned)(count % FG_SLOTS);
+    cbar(cb);   // shared's motion and still writes before the warp reads them
+    fpush_generate pc = {(int32_t)c->ext.width, (int32_t)c->ext.height,
+                         (int32_t)c->motion[0]->ext.width, (int32_t)c->motion[0]->ext.height,
+                         (float)(gen + 1) / (float)(ngen + 1)};
+    vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->gen_pass.pipe);
+    vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->gen_pass.pl, 0, 1, &c->gen_sets[slot][gen], 0, NULL);
+    vk.vkCmdPushConstants(cb, c->gen_pass.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
+    vk.vkCmdDispatch(cb, groups(c->ext.width, 3), groups(c->ext.height, 3), 1);
 }
 #endif
