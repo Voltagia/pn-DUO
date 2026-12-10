@@ -5,7 +5,7 @@
 // frame's own timeline value as the present does, and the presents after it read the outputs in queue order behind a full barrier. Off by default; the user's own
 // Lossless.dll (the launcher finds it and passes DM_LSFG_DLL) is read once. Without NX_LSFG (a build without the GPL folder) every call reports "not in this build".
 // The own chain (dm/gfx/vk_android/fg, DM_FG_OWN=1) replaces the LSFG chain with our own shaders and no DLL: stage 3 runs the luma pyramid, the motion search,
-// the still mask, and the warp, and generates frames between the previous and the current game frame, paced like LSFG's.
+// the refinement both ways (DUO), and the warp, and generates frames between the previous and the current game frame, paced like LSFG's.
 // The engine is picked by DM_FG_OWN=1 at launch or by the launcher's setting while the game runs (nxhost_framegen_engine_set); vka_fg_frame reads it every frame and
 // rebuilds the chain on the next frame when it changes, so the switch is live.
 // Settings: DM_LSFG=1, DM_LSFG_MULT=2..4, DM_LSFG_TARGET=0|fps, DM_LSFG_FLOW=0 (auto: the optical flow at the game's own resolution) or 25..100 (%), changed while running by
@@ -214,7 +214,7 @@ static int rebuild_now(VkExtent2D e, int flow) {
 
 // DM_LSFG_DUMP=<n> (live; set it again to another value to dump again): the next n game frames that generate write their chain's images and their generated frames as
 // PNGs into the DM_CTL folder (lsfg-<count>-<name>.png), after the frame generation's submission is done; the present waits for it (a diagnostic: the frame hitches).
-// With the own chain, which generates only once warm, it dumps the next n frames' chain images (inputs, luma, motion, still) and their generated frames.
+// With the own chain, which generates only once warm, it dumps the next n frames' chain images (inputs, lumas, motion fields, cut) and their generated frames.
 // RGBA8 as it is, R8 as grey, RGBA16F (motion) channel by channel as grey around 128 scaled to the largest magnitude, logged
 static float half_f(uint16_t h) {
     uint32_t s = h >> 15, e = h >> 10 & 31, m = h & 1023; float v = e == 0 ? m / 16777216.0f : e == 31 ? 65504.0f : (1.0f + m / 1024.0f) * (float)(1u << e) / 32768.0f;
@@ -222,7 +222,7 @@ static float half_f(uint16_t h) {
 }
 static void fg_dump(unsigned k, uint64_t count, size_t ng) {
     lsfg_dbg_img im[16]; int n;
-    if (F.own) {   // the own chain's images (fg_dbg_img has the same layout): inputs, luma, motion, still
+    if (F.own) {   // the own chain's images (fg_dbg_img has the same layout): inputs, lumas, motion fields, cut
         fg_dbg_img fim[15]; int fn = fg_chain_debug_images(F.own, fim, 15);
         n = 0; for (int i = 0; i < fn && n < 16; i++) im[n++] = (lsfg_dbg_img){fim[i].img, fim[i].ext, fim[i].fmt, fim[i].name};
     } else n = lsfg_chain_debug_images(F.chain, im, 12);
@@ -290,7 +290,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         return 0;
     }
     if (!load()) { vka_fps_fg(-1, 1); return 0; }
-    int own = atomic_load(&g_own) > 0;   // the own chain: luma, motion search, still mask, and the warp (stage 3)
+    int own = atomic_load(&g_own) > 0;   // the own chain: lumas, motion search and refinement, and the warp
     // The game's frame period is never shorter than the host's frame limit allows (hle_fpslock.c): a game that asks for interval 1 (16.7 ms) but is held to 30 fps has two
     // refreshes of a 60 Hz panel a frame, room for one generated frame, and its output rate is 60, not 120. Donkey Kong Bananza's presents ride the host's tick
     // (DM_PRESENT_INTERVAL=display, 8.3 ms at 120 Hz) whatever its limit
@@ -367,7 +367,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{cx, cy, 0}, {cx + cw, cy + ch, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {cw, ch, 1}}};
         vk.vkCmdBlitImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, input, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
     }
-    if (own) fg_chain_shared(F.own, cb, count);   // the luma pyramid, motion search and still mask, every frame
+    if (own) fg_chain_shared(F.own, cb, count);   // the lumas, motion search, refinement and cut check, every frame
     else if (warm) lsfg_chain_shared(F.chain, cb, count);
     if (own) for (size_t g = 0; g < ng; g++) fg_chain_generate(F.own, cb, count, ng, g);
     else for (size_t g = 0; g < ng; g++) lsfg_chain_generate(F.chain, cb, count, ng, g);
