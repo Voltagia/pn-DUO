@@ -8,6 +8,8 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 
 /**
@@ -32,6 +34,17 @@ public final class CompanionCover extends Activity {
         current = this;
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        // The display's system bars hidden, as CompanionScreen's window does: this is the focusable front window of its display, which decides them, and with
+        // the bars shown the navigation bar's inset left a black bar under every companion on the Retroid Pocket Duo (the launcher it covers had hidden them)
+        w.setDecorFitsSystemWindows(false);
+        WindowManager.LayoutParams a = w.getAttributes();
+        a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        w.setAttributes(a);
+        WindowInsetsController bars = w.getInsetsController();
+        if (bars != null) {
+            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            bars.hide(WindowInsets.Type.systemBars());
+        }
         View black = new View(this);
         black.setBackgroundColor(Color.BLACK);
         black.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
