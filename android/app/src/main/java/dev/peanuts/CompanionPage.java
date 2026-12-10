@@ -75,6 +75,12 @@ final class CompanionPage {
         // display then loses the controller (seen on the AYN Thor: after a tap on Screen-2 the game ignored its buttons). Touches still arrive.
         if (window != null) {   // beside the game it is the game's window, which keeps its own
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+            // PEANUTS DUO: edge to edge, as CompanionScreen's windows. A Presentation fits its decor to the system windows by default, so on a second screen
+            // with a navigation bar or gesture strip (the Retroid Pocket Duo's bottom screen) the page stopped above that inset and left a black bar at the bottom
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowManager.LayoutParams edge = getWindow().getAttributes();
+            edge.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+            getWindow().setAttributes(edge);
             // Settings › Screens › Match main screen brightness, off by default (#1666): on, Screen-2 follows the system brightness (as Eden Duo's)
             // instead of sitting at full while the main screen dims; off, the window sets none, so the panel keeps the brightness Android gives it
             if (dev.peanuts.PeanutsPrefs.companionBrightness(getContext())) {
