@@ -1,9 +1,11 @@
-// The own frame generation's luma pyramid (stage 1): the luminance of a frame at
-// 1/4, 1/8 and 1/16 of its size, one compute pass per level, for the motion search
-// of stage 2. Level 0 reads the RGBA8 input frame and averages each 4x4 block
-// (four bilinear taps, one per 2x2 quadrant); levels 1 and 2 read the previous
-// R8 level and average each 2x2 block (one bilinear tap at the block centre).
-// Same idea as Lemon FG's luma pyramid, written from scratch.
+// The own frame generation's luma images: the luminance of a frame at 1/4, 1/8 and
+// 1/16 of its size for the coarse-to-fine motion search (fg_search.comp), and at 1/2
+// of its size for the sub-pixel refinement (fg_refine.comp). One compute pass per
+// image. Mode 0 reads the RGBA8 frame and averages each 4x4 block (four bilinear
+// taps, one per 2x2 quadrant); mode 1 reads the previous R8 level and averages each
+// 2x2 block (one bilinear tap at the block centre); mode 2 reads the RGBA8 frame and
+// averages each 2x2 block (one bilinear tap). Same idea as Lemon FG's luma pyramid,
+// written from scratch (Emu Native); mode 2 added by Peanuts Native DUO.
 #version 450
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -13,7 +15,7 @@ layout(set = 0, binding = 1, r8) uniform writeonly image2D dstImg;
 layout(push_constant) uniform Push {
     ivec2 srcSize;   // source image size, in texels
     ivec2 dstSize;   // destination size, in texels
-    int mode;        // 0: RGBA8 4x4 box -> R8; 1: R8 2x2 box -> R8
+    int mode;        // 0: RGBA8 4x4 box -> R8; 1: R8 2x2 box -> R8; 2: RGBA8 2x2 box -> R8
 } pc;
 
 float lumaRGB(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -34,10 +36,13 @@ void main() {
         s += lumaRGB(texture(srcTex, (b + vec2(1.0, 3.0)) / ts).rgb);
         s += lumaRGB(texture(srcTex, (b + vec2(3.0, 3.0)) / ts).rgb);
         luma = s * 0.25;
-    } else {
+    } else if (pc.mode == 1) {
         // One tap at the centre of the 2x2 block averages it exactly.
         vec2 b = vec2(2 * d);
         luma = texture(srcTex, (b + vec2(1.0, 1.0)) / ts).r;
+    } else {
+        vec2 b = vec2(2 * d);
+        luma = lumaRGB(texture(srcTex, (b + vec2(1.0, 1.0)) / ts).rgb);
     }
     imageStore(dstImg, d, vec4(luma, 0.0, 0.0, 1.0));
 }
