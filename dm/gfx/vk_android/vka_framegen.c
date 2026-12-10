@@ -391,7 +391,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     static int was_capped;
     if (atomic_exchange(&g_state, st2) != st2 || (st2 == 2 && capped != was_capped)) {
         char why[96]; snprintf(why, sizeof why, "on, the display runs at %.0f Hz: no refresh left for a generated frame", rns ? 1e9 / (double)rns : 0.0);
-        reason("%s", own ? (st2 == 1 ? "own chain (stage 3): generating frames" : capped ? why : "own chain (stage 3): on, waiting for a steady frame rate") : st2 == 1 ? "generating" : capped ? why : "on, waiting for a steady frame rate");
+        reason("%s", own ? (st2 == 1 ? "EmuFlow (stage 3): generating frames" : capped ? why : "EmuFlow (stage 3): on, waiting for a steady frame rate") : st2 == 1 ? "generating" : capped ? why : "on, waiting for a steady frame rate");
         static int ncap; if (st2 == 2 && capped && ncap++ < 4) VLOG("frame generation: not generating, %s (game frame period %.1f ms, measured %.1f ms)", why + 4, period * 1e3, F.pacer.smoothed_interval * 1e3);
         static int logged; if (st2 == 1 && !logged) { logged = 1; VLOG("frame generation: first %zu generated frame(s), game frame interval %.1f ms", ng, interval * 1e3); }
     }
