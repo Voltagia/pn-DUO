@@ -228,7 +228,7 @@ final class Overlay {
             else s.append(String.format(Locale.ROOT, "%.0f fps", rate[0]));
         }
         if (fps && fresh) line(s, String.format(Locale.ROOT, "%.1f ms", rate[2]));
-        if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, Native.frameGenEngine() == 1 ? "Own FG" : "LSFG");   // the engine in use
+        if (fps && (rate[3] == 1 || rate[3] == 2)) line(s, Native.frameGenEngine() == 1 ? "EmuFlow FG" : "LSFG");   // the engine in use
         if (fps && rate[3] < 0) line(s, "no FG");
         if (gpu && dev.peanuts.overlay.Hud.classic(ctx)) {   // PEANUTS: GPU load % and clock (Hud.gpuText)
             String gpuVal = dev.peanuts.overlay.Hud.gpuText(rate[5], fresh);   // PEANUTS
