@@ -1,0 +1,35 @@
+// The own frame generation's still mask (stage 2): one texel per 4x4 block of
+// level-0 luma texels (the same grid the motion search writes), 1 where the block
+// barely changed between the previous and the current frame, so stage 3's warp
+// can keep it in place (HUD, menus, static scenery) instead of smearing it.
+// The mean absolute luma difference over the block averages out sensor and
+// dither noise; the threshold is a first cut to tune on the phone.
+#version 450
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+
+layout(set = 0, binding = 0) uniform sampler2D curTex;   // current frame's level-0 luma
+layout(set = 0, binding = 1) uniform sampler2D prevTex;  // previous frame's level-0 luma
+layout(set = 0, binding = 2, r8) uniform writeonly image2D dstImg; // 1 still, 0 moving
+
+layout(push_constant) uniform Push {
+    ivec2 lumaSize;  // level-0 luma size, in texels
+    ivec2 gridSize;  // still grid size (ceil(lumaSize / 4)), in blocks
+    float thresh;    // mean absolute luma difference below which a block is still (0..1)
+} pc;
+
+const int BLOCK = 4;
+
+void main() {
+    ivec2 b = ivec2(gl_GlobalInvocationID.xy);   // block index
+    if (b.x >= pc.gridSize.x || b.y >= pc.gridSize.y) return;
+    ivec2 org = b * BLOCK;   // block origin in luma texels
+    float s = 0.0;
+    int n = 0;
+    for (int y = 0; y < BLOCK; y++) for (int x = 0; x < BLOCK; x++) {
+        ivec2 p = clamp(org + ivec2(x, y), ivec2(0), pc.lumaSize - 1);
+        s += abs(texelFetch(curTex, p, 0).r - texelFetch(prevTex, p, 0).r);
+        n++;
+    }
+    float still = (s / float(n)) < pc.thresh ? 1.0 : 0.0;
+    imageStore(dstImg, b, vec4(still, 0.0, 0.0, 1.0));
+}
