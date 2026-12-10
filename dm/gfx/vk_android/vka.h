@@ -745,7 +745,7 @@ int vka_enc_call(void (*fn)(const void *), const void *arg, size_t n);   // fn o
 // a pass ends (the conditional rendering begun inside a pass ends inside it)
 void vka_rcg_begin(void);
 void vka_rcg_close(void);
-enum { VKA_RCG_SLOTS = 8 };   // the predicate buffer's regions: vka_exec.c's command buffer slots (NSLOT)
+enum { VKA_RCG_SLOTS = VKA_NSLOT };   // the predicate buffer's regions: vka_exec.c's command buffer slots (NSLOT). PEANUTS: VKA_NSLOT, not 8 (64 here, #574): 16 KB a slot, 1 MB
 int vka_rcg_ready(void);   // vka_rcgpu.c: the predicate pass and buffer made (DM_VK_RC_GPU=1 on a device with conditional rendering and buffer device addresses)
 int vka_rcg_pred(VkCommandBuffer cb, unsigned slot, uint32_t idx, uint32_t flags, uint64_t a, uint64_t b, uint64_t ka, uint64_t kb, uint32_t *off);
 uint32_t vka_rcg_per(void);   // predicates a submission may have
