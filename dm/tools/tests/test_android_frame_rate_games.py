@@ -419,7 +419,7 @@ EXPECTED = {
     '01005EA01C0FC000': ('SONIC X SHADOW GENERATIONS', 'limit', '-', 'own,60,45,40,30,20', 'own,90,60,45,40,30,20', 'own,120,90,60,45,40,30,20', '-', 'high'),
     '01005EA01C0FC001': ('SONIC X SHADOW GENERATIONS - Sonic Generations', 'target', '-', 'own', 'own', 'own', '60', '-'),
     # PEANUTS DUO: Hyrule Warriors: Definitive Edition on the fork's release list (2026-12-10); its profile has no frame rate rows, so the present-pacing targets
-    '0100AE00096EA000': ('Hyrule Warriors: Definitive Edition', 'target', '-', 'own,60,30,20,15', 'own,60,30,20,15', 'own,60,30,20,15', '60', '-'),
+    '0100AE00096EA000': ('Hyrule Warriors: Definitive Edition', 'target', '-', 'own', 'own', 'own', '60', '-'),
 }
 
 if __name__ == '__main__':
