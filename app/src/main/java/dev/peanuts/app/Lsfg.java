@@ -133,9 +133,11 @@ final class Lsfg {
         head.setPadding(0, 24, 0, 0);
         box.addView(head);
         if (!BuildConfig.NX_LSFG) { TextView t = new TextView(c); t.setText(dev.peanuts.smooth.DevView.panel(c, "Not in this build (built with -PnxLsfg=false)."));   /* PEANUTS: Developer view off: player words */ box.addView(t); return null; }
-        // The options only where they apply: everything below the switch only with frame generation on; the target, the frames per game frame, the motion
-        // resolution and the mode only for the Lossless engine (the own engine runs its own chain and ignores them in stage 1); the frames per game frame
-        // only with a fixed rate (with a target the multiplier follows the target)
+        // The options only where they apply: everything below the switch only with frame generation on; the motion
+        // resolution and the mode only for the Lossless engine (the own engine has no flow setting: its motion search
+        // runs at its own resolution); the frames per game frame only with a fixed rate (with a target the multiplier
+        // follows the target). The target and the frames per game frame apply to both engines since stage 3, when
+        // the own engine started generating.
         LinearLayout opts = new LinearLayout(c), fixed = new LinearLayout(c), lsfgOnly = new LinearLayout(c);
         opts.setOrientation(LinearLayout.VERTICAL); fixed.setOrientation(LinearLayout.VERTICAL); lsfgOnly.setOrientation(LinearLayout.VERTICAL);
         Runnable vis = () -> { opts.setVisibility(on(c, titleId) ? View.VISIBLE : View.GONE); fixed.setVisibility(target(c) == 0 ? View.VISIBLE : View.GONE); lsfgOnly.setVisibility(on(c, titleId) && engine(c) == 0 ? View.VISIBLE : View.GONE); };
@@ -151,11 +153,11 @@ final class Lsfg {
         box.addView(st);
         TextView l0 = new TextView(c); l0.setText("Engine"); opts.addView(l0);
         opts.addView(choice(c, ENGINES, engine(c), new String[]{"Own", "Lossless"}, v -> { prefs(c).edit().putInt("lsfg_engine", v).commit(); vis.run(); apply.run(); }));
-        TextView l2 = new TextView(c); l2.setText("Target frame rate"); lsfgOnly.addView(l2);
-        lsfgOnly.addView(choice(c, TARGETS, target(c), new String[]{"Fixed", "60", "90", "120"}, v -> { prefs(c).edit().putInt("lsfg_target", v).commit(); vis.run(); apply.run(); }));
+        TextView l2 = new TextView(c); l2.setText("Target frame rate"); opts.addView(l2);
+        opts.addView(choice(c, TARGETS, target(c), new String[]{"Fixed", "60", "90", "120"}, v -> { prefs(c).edit().putInt("lsfg_target", v).commit(); vis.run(); apply.run(); }));
         TextView l1 = new TextView(c); l1.setText("Frames per game frame"); fixed.addView(l1);
         fixed.addView(choice(c, MULTS, multiplier(c), new String[]{"2x", "3x", "4x"}, v -> { prefs(c).edit().putInt("lsfg_mult", v).commit(); apply.run(); }));
-        lsfgOnly.addView(fixed);
+        opts.addView(fixed);
         TextView l3 = new TextView(c); l3.setText("Motion estimation resolution (lower is faster)"); lsfgOnly.addView(l3);
         lsfgOnly.addView(choice(c, FLOWS, flow(c), new String[]{"25%", "50%", "75%", "100%"}, v -> { prefs(c).edit().putInt("lsfg_flow", v).commit(); apply.run(); }));
         TextView mode = new TextView(c);   // Eden ports only the performance shader set (lossless_dll.h PerformanceShader); the quality set would need its own chain
