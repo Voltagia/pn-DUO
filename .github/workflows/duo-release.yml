@@ -325,6 +325,30 @@ jobs:
             --title "Peanuts Native DUO $DUO_VERSION" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
           echo "Published DUO $DUO_VERSION ($DUO_TAG, on upstream $TAG)$([ "$DRY_RUN" = true ] && echo ' as a draft')" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Publish the fork's own build kits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The games the fork adds (nxGames that upstream's tag lists not, Hyrule Warriors: Definitive Edition) have no kit on upstream's kits release: the app
+          # (Kits.DUO_BASE) takes theirs from this fork's release duo-<kits tag>, a plain release without an APK or a version tag (the update check skips it).
+          # Kit files are named by their SHA-256, so each build adds its own and an installed APK's stay. A dry run uploads them too: its draft APK needs them
+          ids() { sed -n 's/^nxGames=//p' | tr ',' '\n' | sed '/^$/d' | sort -u; }
+          own=$(comm -23 <(ids < android/app/gradle.properties) <(git show "$TAG:android/app/gradle.properties" | ids))
+          [ -n "$own" ] || { echo "no game of the fork's own: no kits to publish"; exit 0; }
+          line=$(echo "$VERSION" | sed -nE 's/^([0-9]+)\.([0-9]+).*/\1 \2/p')
+          set -- $line; if [ "$1" = 0 ] && [ "$2" -le 1 ]; then kt=duo-kits; else kt="duo-kits-$1.$2"; fi
+          files=()
+          for g in $own; do
+            f=$(ls android/app/build/nxkits/kit-"$g"-*.zip 2>/dev/null | head -1)
+            [ -n "$f" ] || { echo "::error::no kit was built for $g"; exit 1; }
+            files+=("$f")
+          done
+          gh release view "$kt" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 ||
+            gh release create "$kt" --repo "$GITHUB_REPOSITORY" --target "$(git rev-parse "$TAG^{commit}")" --title "DUO build kits ($kt)" \
+              --notes "Build kits of the games Peanuts Native DUO adds, which upstream's kits release has not. The app downloads them by itself: nothing here to install."
+          gh release upload "$kt" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Build kits on $kt: $(printf '%s ' "${files[@]##*/}")" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Tell when upstream has an equivalent setting
         if: success() && (steps.equivalent.outputs.found == 'true' || steps.rebase.outputs.merged == 'true')
         env:
