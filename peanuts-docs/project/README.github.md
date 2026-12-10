@@ -32,7 +32,7 @@ too.
 
 <!-- PEANUTS begin: the Supported games table, written by peanuts/scripts/games_catalog.py from peanuts/games.tsv, peanuts/release-titles.txt and the profiles. Edit peanuts/games.tsv, not this table -->
 
-Peanuts Native 0.2.1 includes 197 games. The Companion column shows whether a game appears in the Eden Duo Companions catalog, and Brought by the community members who brought a game to Peanuts Native. Updates are shown as version numbers or numeric update IDs.
+Peanuts Native 0.2.1 includes 198 games. The Companion column shows whether a game appears in the Eden Duo Companions catalog, and Brought by the community members who brought a game to Peanuts Native. Updates are shown as version numbers or numeric update IDs.
 
 | Game | Title ID | Game update | Companion | Brought by |
 |---|---|---|---|---|
@@ -104,6 +104,7 @@ Peanuts Native 0.2.1 includes 197 games. The Companion column shows whether a ga
 | Hollow Knight | `0100633007D48000` | 1.5.12620 | No | <a href="https://github.com/rossmessing"><img src="https://img.shields.io/badge/rossmessing-181717?style=flat-square&logo=github&logoColor=white" style="vertical-align: middle;" alt="rossmessing"></a> |
 | Hollow Knight: Silksong | `010013C00E930000` | 1.0.30000 | No | <a href="https://github.com/rossmessing"><img src="https://img.shields.io/badge/rossmessing-181717?style=flat-square&logo=github&logoColor=white" style="vertical-align: middle;" alt="rossmessing"></a> |
 | Hyrule Warriors: Age of Calamity | `01002B00111A2000` | 1.3.0, 1.4.1 | No |  |
+| Hyrule Warriors: Definitive Edition | `0100AE00096EA000` | 1.0.1 | No |  |
 | Iconoclasts | `0100BC60099FE000` | 1.15p | No | <a href="https://github.com/rossmessing"><img src="https://img.shields.io/badge/rossmessing-181717?style=flat-square&logo=github&logoColor=white" style="vertical-align: middle;" alt="rossmessing"></a> |
 | INAZUMA ELEVEN: Victory Road | `0100B36008F90000` | 7.0.0 | No |  |
 | Inscryption | `010027F017B12000` | 1.41.2 | No | <a href="https://github.com/rossmessing"><img src="https://img.shields.io/badge/rossmessing-181717?style=flat-square&logo=github&logoColor=white" style="vertical-align: middle;" alt="rossmessing"></a> |
