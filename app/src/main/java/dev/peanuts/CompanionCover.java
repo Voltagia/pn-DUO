@@ -40,15 +40,19 @@ public final class CompanionCover extends Activity {
         WindowManager.LayoutParams a = w.getAttributes();
         a.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         w.setAttributes(a);
-        WindowInsetsController bars = w.getInsetsController();
-        if (bars != null) {
-            bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-            bars.hide(WindowInsets.Type.systemBars());
-        }
         View black = new View(this);
         black.setBackgroundColor(Color.BLACK);
         black.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         setContentView(black);
+        // After setContentView, as CompanionScreen: before it the window has no decor, and getInsetsController threw a NullPointerException on the Duo
+        // (the app crashed each time the cover started). A failure here only leaves the bars as they are
+        try {
+            WindowInsetsController bars = w.getInsetsController();
+            if (bars != null) {
+                bars.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                bars.hide(WindowInsets.Type.systemBars());
+            }
+        } catch (RuntimeException e) { android.util.Log.w("peanuts", "launcher cover: the system bars stay: " + e); }
         overridePendingTransition(0, 0);
     }
 
