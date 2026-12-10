@@ -56,3 +56,5 @@ General host changes first needed here; each applies to every game:
 - The iPhone: not built or tested yet (no iOS shader libraries).
 - The sound was not listened to.
 - The memory layout is the provisional profile's guess (it boots and plays; about 3.4 GB resident and 1.9 GB of Metal allocations on the Mac in the first battle).
+
+On Peanuts Native DUO's release list from 2026-12-10 (`peanuts/release-titles.txt`, so in the fork's APK), with no readiness row: not yet run on Android when it was added. <!-- PEANUTS DUO: on the fork's release list -->
