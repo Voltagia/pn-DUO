@@ -1,5 +1,7 @@
 # One row for each row of peanuts-docs/reference/env_switches.tsv (packer/advanced_switches.py writes and checks it; the columns are described there). The launcher shows the
 # friendly and advanced rows in Settings > Advanced and on each game's page; developer rows are behind "Show developer options"; internal rows are never shown.
+DM_FG_OWN	developer	Performance			text			both						
+DM_FG_STILL	developer	Performance			text			both						
 PN_ADPF_GUEST	developer	Graphics			text			both						
 PN_COMPANION_RATIO	developer	Game			text			both						
 PN_PIN_MODE	developer	Graphics			text			both						
@@ -91,6 +93,7 @@ DM_EOS_STANDIN	developer	Game			text			both
 DM_FASTBOOT	developer	Game			text			both						
 DM_FD_LOG	developer	Diagnostics			text			both						
 DM_FG_BACKEND	developer	Performance			text			both						
+||||||| parent of d8000067c (DUO on upstream 0.2.0: the fork's parts follow 0.2.0's rules)
 DM_FIXED_TIME	developer	Game			text			both						
 DM_FONT_DIR	developer	Diagnostics			text			both						
 DM_FORCE_STRICT	developer	Diagnostics			text			both						
