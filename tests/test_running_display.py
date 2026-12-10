@@ -60,8 +60,10 @@ class Native {
             throw new AssertionError("native enable preceded request release");
         calls++;
     }
+    static void frameGenEngineSet(boolean own) {}   // EmuFlow's engine choice (Lsfg.push): not part of this check
 }
 class Lsfg {
+    static boolean own(Context c){return false;}
     static boolean on(Context c,String titleId){return c.enabled;}
     static int multiplier(Context c){return 2;}
     static int target(Context c){return 0;}
