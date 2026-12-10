@@ -48,6 +48,8 @@ public final class Kits {
 
     /** The kits' release: fixed links on github.com, no API call (the releases API allows 60 calls an hour per address without a token) */
     static final String BASE = "https://github.com/igawa6/peanuts-native/releases/download/" + tag(BuildConfig.VERSION_NAME) + "/";
+    /** DUO: the fork's own kits (games upstream's release has not), on the fork's release duo-&lt;kits tag&gt; (duo-release.yml); null in upstream's build */
+    static final String DUO_BASE = BuildConfig.PN_UPDATE_REPO.isEmpty() ? null : "https://github.com/" + BuildConfig.PN_UPDATE_REPO + "/releases/download/duo-" + tag(BuildConfig.VERSION_NAME) + "/";
     /** Its page, for a player who brings a kit file from another device */
     public static final String PAGE = "https://github.com/igawa6/peanuts-native/releases/tag/" + tag(BuildConfig.VERSION_NAME);
 
@@ -370,10 +372,12 @@ public final class Kits {
         Map<String, String> later = new HashMap<>();
         Map<String, Kit> m = fetched(c, later);
         if (m == null) return baked(c);
+        Map<String, Kit> own = baked(c);
         if (!later.isEmpty()) {
-            Map<String, Kit> own = baked(c);
             for (String g : later.keySet()) if (own.containsKey(g)) m.put(g, own.get(g));
         }
+        // DUO: a game the fork adds (upstream's release lists it not, Hyrule Warriors: Definitive Edition) keeps the APK's own row; download() takes its kit from the fork
+        if (!BuildConfig.PN_UPDATE_REPO.isEmpty()) for (Map.Entry<String, Kit> e : own.entrySet()) m.putIfAbsent(e.getKey(), e.getValue());
         return m;
     }
 
@@ -714,7 +718,12 @@ public final class Kits {
     private static void download(Context c, Kit k, Progress p) throws IOException {
         if (!allowed(c)) throw new IOException("downloads of build kits are not allowed");
         File part = partOf(dir(c), k.sha256);   // its own: a build and the kits-ahead job may download the same kit at once
-        HttpsURLConnection conn = open(BASE + k.file, CONNECT_MS, READ_MS, false);
+        HttpsURLConnection conn;
+        try { conn = open(BASE + k.file, CONNECT_MS, READ_MS, false); }
+        catch (IOException e) {   // DUO: not on upstream's release (a game the fork adds): the fork's; the SHA-256 is the APK's manifest's either way
+            if (DUO_BASE == null || !String.valueOf(e.getMessage()).endsWith("HTTP 404")) { part.delete(); throw e; }
+            try { conn = open(DUO_BASE + k.file, CONNECT_MS, READ_MS, false); } catch (IOException e2) { part.delete(); throw e2; }
+        }
         try (InputStream in = conn.getInputStream(); OutputStream out = new FileOutputStream(part)) {
             String sha = copy(in, out, k.size, p);
             if (!sha.equals(k.sha256)) throw new Mismatch(k.file + " has SHA-256 " + sha + ", the manifest says " + k.sha256);
