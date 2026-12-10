@@ -32,7 +32,7 @@ public class Context {
     }
 }''',
     'dev/peanuts/app/BuildConfig.java': '''package dev.peanuts.app;
-public final class BuildConfig { public static final String NX_KITS = "remote", VERSION_NAME = "0.1.10", NX_KITS_KEY = "", NX_PROFILES = "", NX_DMSH_VK_CHAIN = "0123456789ab"; public static final boolean NX_MOD_KITS = true; }''',
+public final class BuildConfig { public static final String NX_KITS = "remote", VERSION_NAME = "0.1.10", NX_KITS_KEY = "", NX_PROFILES = "", NX_DMSH_VK_CHAIN = "0123456789ab", PN_UPDATE_REPO = ""; public static final boolean NX_MOD_KITS = true; }''',
     'org/json/JSONException.java': '''package org.json;
 public class JSONException extends Exception { public JSONException(String m) { super(m); } }''',
     'org/json/JSONArray.java': '''package org.json;
