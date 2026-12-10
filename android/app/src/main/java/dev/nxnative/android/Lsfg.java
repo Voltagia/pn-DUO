@@ -153,7 +153,11 @@ final class Lsfg {
         box.addView(st);
         TextView l0 = new TextView(c); l0.setText("Engine"); opts.addView(l0);
         opts.addView(choice(c, ENGINES, engine(c), new String[]{"EmuFlow", "Lossless"}, v -> { prefs(c).edit().putInt("lsfg_engine", v).commit(); vis.run(); apply.run(); }));
-        TextView l2 = new TextView(c); l2.setText("Target frame rate"); opts.addView(l2);
+        TextView engineNote = new TextView(c);   // PEANUTS DUO: what each engine trades (owner, 2026-12-10)
+        engineNote.setText("Lossless: better picture quality, at the cost of performance.\nEmuFlow: worse picture quality, but runs smoother.");
+        engineNote.setTextSize(12);
+        opts.addView(engineNote);
+        TextView l2 =new TextView(c); l2.setText("Target frame rate"); opts.addView(l2);
         opts.addView(choice(c, TARGETS, target(c), new String[]{"Fixed", "60", "90", "120"}, v -> { prefs(c).edit().putInt("lsfg_target", v).commit(); vis.run(); apply.run(); }));
         TextView l1 = new TextView(c); l1.setText("Frames per game frame"); fixed.addView(l1);
         fixed.addView(choice(c, MULTS, multiplier(c), new String[]{"2x", "3x", "4x"}, v -> { prefs(c).edit().putInt("lsfg_mult", v).commit(); apply.run(); }));
