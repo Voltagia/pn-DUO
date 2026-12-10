@@ -64,9 +64,9 @@ static VkResult present(int q, const VkPresentInfoKHR *pi) {
 }
 static struct { VkResult (*vkQueueSubmit)(int, int, const void *, int);
     VkResult (*vkQueuePresentKHR)(int, const VkPresentInfoKHR *); } vk = {submit, present};
-typedef struct { double period, hold; uint64_t ticket; } item;
+typedef struct { double period, hold; uint64_t ticket; void *src; int fg; } item;   /* PEANUTS: src, fg as pq_item (fg_grid's generated-frame test) */
 static void exercise(void) {
-    item value = {1. / 120, 0, 7}; const item *it = &value;
+    item value = {1. / 120, 0, 7, NULL, 0}; const item *it = &value;
     uint32_t idx = 0; unsigned k = 0; int si = 0; VkResult r;
 '''
         body = early + '\n    test_now += wait_delay;\n' + tail + '\n    (void)pr;\n}\n'
