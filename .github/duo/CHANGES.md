@@ -8,8 +8,7 @@ Only `- ` lines count. Upstream's own changes do not go here: the notes link ups
 
 ## Next
 
-- **Upstream's fixes after 0.2.0:** built on upstream's `dev` branch, ahead of its next release (Cult of the Lamb's dark screen, the saves folder, per-game frame generation, and more).
-- **Frame generation on or off per game,** with the EmuFlow / Lossless engine choice still for every game.
+- **EmuFlow with upstream's per-game frame generation:** on or off is kept per game; the engine (EmuFlow or Lossless) and its options stay one choice for every game.
 - **Hyrule Warriors: Definitive Edition builds:** its build kit comes from this fork's releases, as upstream's have none.
 
 ## 1.1.0

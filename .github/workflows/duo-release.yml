@@ -142,7 +142,8 @@ jobs:
             onto=$(git rev-parse FETCH_HEAD)
             git merge-base --is-ancestor "$TAG^{commit}" "$onto" || { printf '%s\n' "## Upstream $BASE_REF does not contain $TAG" "" "Nothing was published." > "$ISSUE"; exit 1; }
             echo "Rebased onto upstream $BASE_REF at $(git rev-parse --short "$onto"), $(git rev-list --count "$TAG..$onto") commits after $TAG" >> "$GITHUB_STEP_SUMMARY"
-            printf '\n%s\n' "Built on upstream's \`$BASE_REF\` at \`$(git rev-parse --short "$onto")\`: $TAG and the $(git rev-list --count "$TAG..$onto") upstream commits after it." >> "$RUNNER_TEMP/notes.md"
+            # The notes name upstream's state only, never its changes: its release and the commit built (a player follows the links for what they hold)
+            printf '\n%s\n' "Built on upstream Peanuts Native [$TAG](https://github.com/$UPSTREAM/releases/tag/$TAG) and its latest \`$BASE_REF\` build, [\`$(git rev-parse --short "$onto")\`](https://github.com/$UPSTREAM/commits/$onto) ($(git rev-list --count "$TAG..$onto") commits after it)." >> "$RUNNER_TEMP/notes.md"
           else
             onto=$(git rev-parse "$TAG^{commit}")
           fi
