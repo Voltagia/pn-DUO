@@ -17,7 +17,7 @@ Only `- ` lines count. Upstream's own changes do not go here: the notes link ups
 
 - **EmuFlow frame generation,** by [Kenny-PR](https://github.com/Kenny-PR), from their fork [Emu-Native](https://github.com/Kenny-PR/Emu-Native): no Lossless.dll needed. Pick EmuFlow or Lossless under Frame generation › Engine; a note there says what each trades (Lossless: better picture, heavier; EmuFlow: rougher picture, smoother).
 - **No generated frames while the picture is still:** menus and paused scenes are not interpolated, which saves GPU work.
-- **Generated frames line up with the screen's refresh,** for steadier pacing.
+- **Generated frames line up with the screen's refresh,** for steadier pacing, by [aaron4567891-prog](https://github.com/aaron4567891-prog) ([upstream #961](https://github.com/igawa6/peanuts-native/pull/961), not merged there yet).
 - **Frame generation's own GPU time** in the game's log, for EmuFlow and Lossless.
 - **The launcher is covered on the second screen** under a companion, with the system bars hidden: no black bar under companions.
 - **64 command buffer slots** for the graphics replay ([upstream #574](https://github.com/igawa6/peanuts-native/pull/574), not merged there yet): a game that submits often overlaps its work with the GPU.
