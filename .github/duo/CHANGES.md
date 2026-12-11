@@ -8,6 +8,8 @@ Only `- ` lines count. Upstream's own changes do not go here: the notes link ups
 
 ## Next
 
+## 1.1.1
+
 - **EmuFlow with upstream's per-game frame generation:** on or off is kept per game; the engine (EmuFlow or Lossless) and its options stay one choice for every game.
 - **Hyrule Warriors: Definitive Edition builds:** its build kit comes from this fork's releases, as upstream's have none.
 
