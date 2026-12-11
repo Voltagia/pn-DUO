@@ -21,6 +21,10 @@
 #define FG_LUMA_FORMAT VK_FORMAT_R8_UNORM
 #define FG_MOTION_FORMAT VK_FORMAT_R16G16B16A16_SFLOAT   // (x, y, sad, 1): in the device check of vka_framegen.c
 #define FG_STILL_FORMAT VK_FORMAT_R8_UNORM
+// Mean absolute luma difference below which a level-0 block is still: the
+// still mask's threshold, shared with the search's still early-out so the two
+// can never drift apart. A first cut to tune on the phone
+#define FG_STILL_SAD 0.02f
 enum { FG_SLOTS = 2, FG_SETS = FG_LEVELS * FG_SLOTS };
 // A motion block is 4x4 luma texels; the motion and still images are one texel
 // per block. Images: two input frames and their luma pyramids, this pair's and
@@ -113,8 +117,8 @@ static VkSampler sampler_new(fg_chain *c) {
 // push_bytes (the pass's own struct, static-asserted at its dispatch)
 typedef struct { int32_t src_w, src_h, dst_w, dst_h, mode; } fpush;
 _Static_assert(sizeof(fpush) == 20, "luma push constants");
-typedef struct { int32_t src_w, src_h, dst_w, dst_h, level, has_coarse; } fpush_search;
-_Static_assert(sizeof(fpush_search) == 24, "search push constants");
+typedef struct { int32_t src_w, src_h, dst_w, dst_h, level, has_coarse; float still_sad; } fpush_search;
+_Static_assert(sizeof(fpush_search) == 28, "search push constants");
 typedef struct { int32_t src_w, src_h, dst_w, dst_h; float thresh; } fpush_still;
 _Static_assert(sizeof(fpush_still) == 20, "still push constants");
 typedef struct { int32_t src_w, src_h, grid_w, grid_h; float t, sad_lo, sad_hi; } fpush_generate;
@@ -346,7 +350,7 @@ void fg_chain_shared(fg_chain *c, VkCommandBuffer cb, uint64_t count) {
         cbar(cb);
         fimg *dst = c->motion[l];
         fpush_search pc = {(int32_t)c->luma[slot][l]->ext.width, (int32_t)c->luma[slot][l]->ext.height,
-                           (int32_t)dst->ext.width, (int32_t)dst->ext.height, l, l + 1 < FG_LEVELS ? 1 : 0};
+                           (int32_t)dst->ext.width, (int32_t)dst->ext.height, l, l + 1 < FG_LEVELS ? 1 : 0, FG_STILL_SAD};
         vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->search_pass.pipe);
         vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->search_pass.pl, 0, 1, &c->search_sets[l][slot], 0, NULL);
         vk.vkCmdPushConstants(cb, c->search_pass.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
@@ -356,7 +360,7 @@ void fg_chain_shared(fg_chain *c, VkCommandBuffer cb, uint64_t count) {
     cbar(cb);
     {   fimg *dst = c->still;
         fpush_still pc = {(int32_t)c->luma[slot][0]->ext.width, (int32_t)c->luma[slot][0]->ext.height,
-                          (int32_t)dst->ext.width, (int32_t)dst->ext.height, 0.02f};
+                          (int32_t)dst->ext.width, (int32_t)dst->ext.height, FG_STILL_SAD};
         vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->still_pass.pipe);
         vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->still_pass.pl, 0, 1, &c->still_sets[slot], 0, NULL);
         vk.vkCmdPushConstants(cb, c->still_pass.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
