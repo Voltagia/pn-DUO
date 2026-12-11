@@ -24,6 +24,10 @@ on:
         description: 'Build this upstream tag instead of the newest one (for example v0.1.11-1)'
         required: false
         default: ''
+      base:
+        description: 'Rebase onto this upstream branch or commit instead of the tag itself (for example dev). The version, build kits and prewarm seeds stay the tag''s'
+        required: false
+        default: ''
       dry_run:
         description: 'Build and test, then publish only a draft release (never offered to the app) and push no branch'
         type: boolean
@@ -111,6 +115,7 @@ jobs:
       DUO_VERSION: ${{ needs.pick.outputs.duo_version }}
       PRERELEASE: ${{ needs.pick.outputs.prerelease }}
       DRY_RUN: ${{ inputs.dry_run || 'false' }}
+      BASE_REF: ${{ inputs.base || '' }}
       ISSUE: ${{ github.workspace }}/../issue.md
     steps:
       # A token that may push workflow files: main and the rebased branches carry upstream's .github/workflows, which GITHUB_TOKEN may not push
@@ -131,6 +136,17 @@ jobs:
           git fetch --no-tags upstream main
           git fetch --no-tags upstream "+refs/tags/$TAG:refs/tags/$TAG"
           echo "Upstream $TAG is $(git rev-parse --short "$TAG^{commit}")" >> "$GITHUB_STEP_SUMMARY"
+          # DUO: the base input rebases onto an upstream branch ahead of the tag (its fixes before upstream's next release); everything else stays the tag's
+          if [ -n "$BASE_REF" ]; then
+            git fetch --no-tags upstream "$BASE_REF"
+            onto=$(git rev-parse FETCH_HEAD)
+            git merge-base --is-ancestor "$TAG^{commit}" "$onto" || { printf '%s\n' "## Upstream $BASE_REF does not contain $TAG" "" "Nothing was published." > "$ISSUE"; exit 1; }
+            echo "Rebased onto upstream $BASE_REF at $(git rev-parse --short "$onto"), $(git rev-list --count "$TAG..$onto") commits after $TAG" >> "$GITHUB_STEP_SUMMARY"
+            printf '\n%s\n' "Built on upstream's \`$BASE_REF\` at \`$(git rev-parse --short "$onto")\`: $TAG and the $(git rev-list --count "$TAG..$onto") upstream commits after it." >> "$RUNNER_TEMP/notes.md"
+          else
+            onto=$(git rev-parse "$TAG^{commit}")
+          fi
+          echo "ONTO=$onto" >> "$GITHUB_ENV"
 
       - name: Sync upstream-main to upstream's main
         if: env.DRY_RUN != 'true'
@@ -155,7 +171,7 @@ jobs:
           old_sb=$(git rev-parse origin/main)
           git merge-base --is-ancestor "$old_cr" "$old_sb" || fail "## main is not on companion-ratio" "" \
             "origin/main ($old_sb) does not contain origin/companion-ratio ($old_cr). Rebase main onto companion-ratio by hand (\`git rebase --onto companion-ratio <old companion-ratio> main\`), push it, and run this workflow again."
-          base=$(git merge-base "$old_cr" "$TAG")
+          base=$(git merge-base "$old_cr" "$ONTO")
           n=$(git rev-list --count "$base..$old_cr")
           [ "$n" -le 10 ] || fail "## companion-ratio would carry $n commits onto $TAG" "" \
             "Its merge-base with $TAG is $(git rev-parse --short "$base"), so the rebase would replay upstream commits too: upstream's history was probably rewritten. Rebase companion-ratio onto $TAG by hand (\`git rebase --onto $TAG <its old base> companion-ratio\`), then main onto it, push both, and run this workflow again."
@@ -172,14 +188,14 @@ jobs:
             exit 1
           }
           git checkout -q -B companion-ratio "$old_cr"
-          git rebase --onto "$TAG" "$base" companion-ratio || conflict companion-ratio "$TAG"
+          git rebase --onto "$ONTO" "$base" companion-ratio || conflict companion-ratio "$TAG"
           git checkout -q -B main "$old_sb"
           git rebase --onto companion-ratio "$old_cr" main || conflict main companion-ratio
           echo "old_cr=$old_cr" >> "$GITHUB_OUTPUT"
           echo "old_sb=$old_sb" >> "$GITHUB_OUTPUT"
           # Every commit of the feature already upstream (the rebase dropped them as applied): upstream merged it
-          if [ "$(git rev-list --count "$TAG..companion-ratio")" = 0 ]; then echo "merged=true" >> "$GITHUB_OUTPUT"; else echo "merged=false" >> "$GITHUB_OUTPUT"; fi
-          echo "companion-ratio: $(git rev-list --count "$TAG..companion-ratio") commit(s) on $TAG; main: $(git rev-list --count companion-ratio..main) more" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$(git rev-list --count "$ONTO..companion-ratio")" = 0 ]; then echo "merged=true" >> "$GITHUB_OUTPUT"; else echo "merged=false" >> "$GITHUB_OUTPUT"; fi
+          echo "companion-ratio: $(git rev-list --count "$ONTO..companion-ratio") commit(s) on $TAG; main: $(git rev-list --count companion-ratio..main) more" >> "$GITHUB_STEP_SUMMARY"
 
       # The tests are peanuts.yml's checks job, run on the rebased main, plus the update check's JVM tests (Updater is the one launcher file the
       # personal commit changes besides CompanionRatio's default)
@@ -313,7 +329,7 @@ jobs:
           # The release's own tag (vX.Y.Z, this fork's version) is made on the commit built: main as pushed above. A dry run pushes no branch, so its draft
           # (which makes no tag until it is published) names upstream's tag instead, pushed just above
           target=$(git rev-parse HEAD); [ "$DRY_RUN" = true ] && target=$(git rev-parse "$TAG^{commit}")
-          if [ "$DRY_RUN" = true ]; then
+          if true; then   # DUO: a release replaces the drafts of its own version too (a dry run before it made one under the same tag)
             # A dry run replaces only earlier dry runs' drafts of this version: the published releases, the ones the app updates from, stay
             gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.draft and .tag_name == \"$DUO_TAG\") | .id" |
               while read -r id; do gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"; done
