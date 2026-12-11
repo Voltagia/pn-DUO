@@ -13,6 +13,17 @@ Only `- ` lines count. Upstream's own changes do not go here: the notes link ups
 - **EmuFlow with upstream's per-game frame generation:** on or off is kept per game; the engine (EmuFlow or Lossless) and its options stay one choice for every game.
 - **Hyrule Warriors: Definitive Edition builds:** its build kit comes from this fork's releases, as upstream's have none.
 
+### Also new since DUO 1.0.1, left out of 1.1.0's notes
+
+- **EmuFlow, this fork's own frame generation:** no Lossless.dll needed. Pick EmuFlow or Lossless under Frame generation › Engine; a note there says what each trades (Lossless: better picture, heavier; EmuFlow: rougher picture, smoother).
+- **No generated frames while the picture is still:** menus and paused scenes are not interpolated, which saves GPU work.
+- **Generated frames line up with the screen's refresh,** for steadier pacing.
+- **Frame generation's own GPU time** in the game's log, for EmuFlow and Lossless.
+- **The launcher is covered on the second screen** under a companion, with the system bars hidden: no black bar under companions.
+- **64 command buffer slots** for the graphics replay ([upstream #574](https://github.com/igawa6/peanuts-native/pull/574), not merged there yet): a game that submits often overlaps its work with the GPU.
+- **From Cherry Native:** an FPSLocker plan made for another build of a game no longer stops it from starting (it runs at its own frame rate), and a video shows black until its first picture.
+- **Graphics safety fixes:** out-of-range viewports, texture copies of more than 64 layers, texture reads past a level's edge, and a failed screen update that could freeze the picture.
+
 ## 1.1.0
 
 - **The companion keeps off the game's busiest core:** with Use fast cores on, the companion's own thread runs on the small cores, or on the middle ones where Android keeps the game off the small cores, so it no longer shares the fast core with the game's graphics.
