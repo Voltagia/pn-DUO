@@ -8,6 +8,10 @@ Only `- ` lines count. Upstream's own changes do not go here: the notes link ups
 
 ## Next
 
+- **Upstream's fixes after 0.2.0:** built on upstream's `dev` branch, ahead of its next release (Cult of the Lamb's dark screen, the saves folder, per-game frame generation, and more).
+- **Frame generation on or off per game,** with the EmuFlow / Lossless engine choice still for every game.
+- **Hyrule Warriors: Definitive Edition builds:** its build kit comes from this fork's releases, as upstream's have none.
+
 ## 1.1.0
 
 - **The companion keeps off the game's busiest core:** with Use fast cores on, the companion's own thread runs on the small cores, or on the middle ones where Android keeps the game off the small cores, so it no longer shares the fast core with the game's graphics.
