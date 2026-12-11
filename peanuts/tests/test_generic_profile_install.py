@@ -67,7 +67,7 @@ public class AssetFileDescriptor implements Closeable {
     public void close() {}
 }''',
             'dev/nxnative/android/BuildConfig.java': '''package dev.nxnative.android;
-public class BuildConfig { public static boolean NX_GENERIC_HOST = true; public static String NX_KITS = "bundled", VERSION_NAME = "0.1.10", NX_KITS_KEY = "", NX_PROFILES = "", NX_DMSH_VK_CHAIN = ""; public static boolean NX_MOD_KITS = true; }''',
+public class BuildConfig { public static boolean NX_GENERIC_HOST = true; public static String NX_KITS = "bundled", VERSION_NAME = "0.1.10", NX_KITS_KEY = "", NX_PROFILES = "", NX_DMSH_VK_CHAIN = "", PN_UPDATE_REPO = ""; public static boolean NX_MOD_KITS = true; }''',
             'Check.java': '''import android.content.Context;
 import dev.peanuts.build.GenericProfile;
 import dev.nxnative.android.BuildConfig;
