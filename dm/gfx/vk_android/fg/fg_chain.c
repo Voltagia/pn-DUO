@@ -117,8 +117,8 @@ static VkSampler sampler_new(fg_chain *c) {
 // push_bytes (the pass's own struct, static-asserted at its dispatch)
 typedef struct { int32_t src_w, src_h, dst_w, dst_h, mode; } fpush;
 _Static_assert(sizeof(fpush) == 20, "luma push constants");
-typedef struct { int32_t src_w, src_h, dst_w, dst_h, level, has_coarse; float still_sad; } fpush_search;
-_Static_assert(sizeof(fpush_search) == 28, "search push constants");
+typedef struct { int32_t src_w, src_h, dst_w, dst_h, level, has_coarse; float still_sad, early_sad; } fpush_search;
+_Static_assert(sizeof(fpush_search) == 32, "search push constants");
 typedef struct { int32_t src_w, src_h, dst_w, dst_h; float thresh; } fpush_still;
 _Static_assert(sizeof(fpush_still) == 20, "still push constants");
 typedef struct { int32_t src_w, src_h, grid_w, grid_h; float t, sad_lo, sad_hi; } fpush_generate;
@@ -345,12 +345,15 @@ void fg_chain_shared(fg_chain *c, VkCommandBuffer cb, uint64_t count) {
         vk.vkCmdDispatch(cb, groups(dst->ext.width, 3), groups(dst->ext.height, 3), 1);
     }
     // The motion search, coarsest level first so each level reads the motion
-    // the level above just wrote
+    // the level above just wrote. early_sad is the search's predictor
+    // early-out on mean SAD per texel (fg_search.comp): half the still
+    // threshold, well under the warp's confidence ramp (0.03..0.10 below);
+    // 0 disables it for A/B. A first cut to tune on the phone
     for (int l = FG_LEVELS - 1; l >= 0; l--) {
         cbar(cb);
         fimg *dst = c->motion[l];
         fpush_search pc = {(int32_t)c->luma[slot][l]->ext.width, (int32_t)c->luma[slot][l]->ext.height,
-                           (int32_t)dst->ext.width, (int32_t)dst->ext.height, l, l + 1 < FG_LEVELS ? 1 : 0, FG_STILL_SAD};
+                           (int32_t)dst->ext.width, (int32_t)dst->ext.height, l, l + 1 < FG_LEVELS ? 1 : 0, FG_STILL_SAD, 0.01f};
         vk.vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->search_pass.pipe);
         vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->search_pass.pl, 0, 1, &c->search_sets[l][slot], 0, NULL);
         vk.vkCmdPushConstants(cb, c->search_pass.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);

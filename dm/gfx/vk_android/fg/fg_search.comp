@@ -13,6 +13,12 @@
 // the still mask computes the same sum and marks the block still, and the warp
 // never uses a still block's motion, so the remaining candidates cannot change
 // the output. Coarser levels keep searching; their motion guides the finer ones.
+// At every level, a block whose best match is already near-perfect (mean SAD at
+// or below the predictor threshold) exits after the coarse centre and again
+// after the previous pair's centre, skipping the refinements and neighbours:
+// the stored SAD is the chosen vector's exact SAD, so the warp's confidence
+// fade stays honest, and all that is given up is a possibly better vector whose
+// match is already near-perfect.
 #version 450
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -28,6 +34,7 @@ layout(push_constant) uniform Push {
     int level;       // 2 coarsest .. 0 finest
     int hasCoarse;   // 0 at the coarsest level, 1 below it
     float stillSad;  // mean SAD below which a level-0 block is still (the still mask's threshold)
+    float earlySad;  // mean SAD at or below which a predictor match ends the search (0 disables)
 } pc;
 
 const int BLOCK = 4;
@@ -50,6 +57,16 @@ void tryVec(ivec2 v, ivec2 org) {
     if (s < g_bestSad) { g_bestSad = s; g_best = v; }
 }
 
+void store(ivec2 b) {
+    imageStore(dstImg, b, vec4(vec2(g_best), g_bestSad, 1.0));
+}
+
+// The predictor early-out (see the header). The earlySad > 0 guard is what
+// makes 0 disable it: without it an exact-zero SAD would still exit
+bool nearPerfect() {
+    return pc.earlySad > 0.0 && g_bestSad <= pc.earlySad * 16.0;
+}
+
 void main() {
     ivec2 b = ivec2(gl_GlobalInvocationID.xy);   // block index
     if (b.x >= pc.gridSize.x || b.y >= pc.gridSize.y) return;
@@ -59,7 +76,7 @@ void main() {
     // Still early-out (level 0 only, see the header): store zero motion and
     // skip the remaining candidates
     if (pc.level == 0 && g_bestSad < pc.stillSad * 16.0) {
-        imageStore(dstImg, b, vec4(0.0, 0.0, g_bestSad, 1.0));
+        store(b);   // g_best is still the zero vector here
         return;
     }
     // The coarser level's motion, upsampled (one coarser texel is two of this
@@ -68,6 +85,8 @@ void main() {
         ivec2 cb = clamp(b / 2, ivec2(0), textureSize(coarseTex, 0) - 1);
         ivec2 c = ivec2(texelFetch(coarseTex, cb, 0).rg * 2.0);
         tryVec(c, org);
+        // Predictor early-out: the coarse centre already matches near-perfectly
+        if (nearPerfect()) { store(b); return; }
         tryVec(c + ivec2(1, 0), org);
         tryVec(c + ivec2(-1, 0), org);
         tryVec(c + ivec2(0, 1), org);
@@ -76,9 +95,11 @@ void main() {
     // The previous pair's motion at this block and its four neighbours
     ivec2 gs = textureSize(prevMotionTex, 0);
     tryVec(ivec2(texelFetch(prevMotionTex, b, 0).rg), org);
+    // Predictor early-out: the previous pair's centre already matches near-perfectly
+    if (nearPerfect()) { store(b); return; }
     tryVec(ivec2(texelFetch(prevMotionTex, clamp(b + ivec2(1, 0), ivec2(0), gs - 1), 0).rg), org);
     tryVec(ivec2(texelFetch(prevMotionTex, clamp(b + ivec2(-1, 0), ivec2(0), gs - 1), 0).rg), org);
     tryVec(ivec2(texelFetch(prevMotionTex, clamp(b + ivec2(0, 1), ivec2(0), gs - 1), 0).rg), org);
     tryVec(ivec2(texelFetch(prevMotionTex, clamp(b + ivec2(0, -1), ivec2(0), gs - 1), 0).rg), org);
-    imageStore(dstImg, b, vec4(vec2(g_best), g_bestSad, 1.0));
+    store(b);
 }
