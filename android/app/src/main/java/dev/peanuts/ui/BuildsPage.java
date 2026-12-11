@@ -23,6 +23,7 @@ import dev.peanuts.build.BuildListener;
 import dev.peanuts.build.BuildPipeline;
 import dev.peanuts.build.BuildQueue;
 import dev.peanuts.build.BuildRequest;
+import dev.peanuts.build.BuildService;
 import dev.peanuts.build.BuildTime;
 import dev.peanuts.build.ModBuildPipeline;
 
@@ -472,7 +473,7 @@ public final class BuildsPage {
         PUi.add(card, PUi.small(a, next.name() + " builds next."), 4);
         View first;
         if (BuildQueue.WAIT_HEAT.equals(w)) {
-            Button go = PUi.button(a, "Go on anyway", PUi.Kind.TONAL, v -> { Haptics.play(v, Haptics.Word.HEAVY); BuildPipeline.goOnAnyway(a); });
+            Button go = PUi.button(a, "Go on anyway", PUi.Kind.TONAL, v -> { Haptics.play(v, Haptics.Word.HEAVY); a.startService(BuildService.goOn(a)); });
             PUi.add(card, go, 12, PUi.wrap());
             keyed.add(go);
             first = go;
