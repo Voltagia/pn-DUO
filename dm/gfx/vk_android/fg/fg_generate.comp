@@ -4,8 +4,13 @@
 // motion the search found (the motion points from the current frame back to
 // the previous one, in level-0 luma texels) and mixes them; blocks the still
 // mask calls still are sampled unwarped, so the HUD and menus stay in place
-// instead of smearing. The motion is sampled bilinearly, so it varies smoothly
-// across blocks; the frame samples are bilinear too, so the warp lands between
+// instead of smearing. The warp is weighted by the search's own match quality
+// (the motion texture's blue channel: the block's sum of absolute luma
+// differences): where the match is good the warp is full, where it is bad --
+// a fast camera pan, an occlusion edge -- the offset fades to nothing and the
+// mix becomes a plain crossfade, so a wrong vector softens instead of
+// ghosting. The motion is sampled bilinearly, so it varies smoothly across
+// blocks; the frame samples are bilinear too, so the warp lands between
 // texels. One frame of latency: the generated frame only exists once the
 // current frame has arrived.
 #version 450
@@ -21,15 +26,19 @@ layout(push_constant) uniform Push {
     ivec2 srcSize;   // the frame size, in pixels
     ivec2 gridSize;  // the motion grid size (ceil(lumaSize / 4)), in blocks
     float t;         // 0 the previous frame .. 1 the current one
+    float sadLo;     // mean SAD per texel at or below which the warp is full
+    float sadHi;     // mean SAD per texel at or above which the warp is gone (plain crossfade)
 } pc;
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);   // output pixel
     if (p.x >= pc.srcSize.x || p.y >= pc.srcSize.y) return;
     ivec2 b = clamp(p / 16, ivec2(0), pc.gridSize - 1);   // the motion block (4 luma texels = 16 frame pixels)
-    vec2 v = texture(motionTex, (vec2(b) + 0.5) / vec2(pc.gridSize)).rg * 4.0;   // in frame pixels, current -> previous
+    vec4 m = texture(motionTex, (vec2(b) + 0.5) / vec2(pc.gridSize));   // (x, y) in luma texels, current -> previous; z the block's SAD
+    vec2 v = m.rg * 4.0;   // in frame pixels
+    float confidence = 1.0 - smoothstep(pc.sadLo, pc.sadHi, m.b / 16.0);   // the SAD is over the block's 16 texels
     vec2 uv = (vec2(p) + 0.5) / vec2(pc.srcSize);
-    vec2 duv = v / vec2(pc.srcSize);
+    vec2 duv = v / vec2(pc.srcSize) * confidence;
     vec4 c;
     if (texelFetch(stillTex, b, 0).r > 0.5) {
         c = mix(texture(prevTex, uv), texture(curTex, uv), pc.t);   // still: no warp, the mix is the same either way when nothing moved
