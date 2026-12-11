@@ -8,6 +8,8 @@ Only `- ` lines count. Upstream's own changes do not go here: the notes link ups
 
 ## Next
 
+## 1.1.0
+
 - **The companion keeps off the game's busiest core:** with Use fast cores on, the companion's own thread runs on the small cores, or on the middle ones where Android keeps the game off the small cores, so it no longer shares the fast core with the game's graphics.
 
 ## 1.0.1
