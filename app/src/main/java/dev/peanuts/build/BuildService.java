@@ -111,6 +111,9 @@ public final class BuildService extends Service {
     /** Runs the queue: the game just added, or the ones a killed process left */
     static Intent run(Context c) { return new Intent(c, BuildService.class).setAction(ACTION_BUILD); }
 
+    /** The queue wait's Go on anyway: lifts the heat wait before the next game (the packer's own GO_ON only lifts a running job's pause) */
+    public static Intent goOn(Context c) { return new Intent(c, BuildService.class).setAction(ACTION_GO_ON); }
+
     @Override public void onCreate() {
         super.onCreate();
         alive = true;
