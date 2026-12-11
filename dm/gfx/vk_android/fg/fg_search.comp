@@ -8,7 +8,11 @@
 // in the same dispatch), scoring each by the sum of absolute luma differences
 // over the block. Integer texel vectors only; the coarse-to-fine steps give the
 // finer levels their precision, and stage 3's warp samples between texels.
-// The first candidate wins ties, so still areas stay still.
+// The first candidate wins ties, so still areas stay still. At level 0 a block
+// whose zero-vector mean SAD is below the still threshold exits right there:
+// the still mask computes the same sum and marks the block still, and the warp
+// never uses a still block's motion, so the remaining candidates cannot change
+// the output. Coarser levels keep searching; their motion guides the finer ones.
 #version 450
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -23,6 +27,7 @@ layout(push_constant) uniform Push {
     ivec2 gridSize;  // motion grid size (ceil(lumaSize / 4)), in blocks
     int level;       // 2 coarsest .. 0 finest
     int hasCoarse;   // 0 at the coarsest level, 1 below it
+    float stillSad;  // mean SAD below which a level-0 block is still (the still mask's threshold)
 } pc;
 
 const int BLOCK = 4;
@@ -51,6 +56,12 @@ void main() {
     ivec2 org = b * BLOCK;   // block origin in luma texels
     g_best = ivec2(0);
     g_bestSad = sad(g_best, org);
+    // Still early-out (level 0 only, see the header): store zero motion and
+    // skip the remaining candidates
+    if (pc.level == 0 && g_bestSad < pc.stillSad * 16.0) {
+        imageStore(dstImg, b, vec4(0.0, 0.0, g_bestSad, 1.0));
+        return;
+    }
     // The coarser level's motion, upsampled (one coarser texel is two of this
     // level's), and its one-texel refinements
     if (pc.hasCoarse != 0) {
