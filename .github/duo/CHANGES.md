@@ -8,6 +8,9 @@ Only `- ` lines count. Upstream's own changes do not go here: the notes link ups
 
 ## Next
 
+- **EmuFlow ghosts less and costs less,** by [Kenny-PR](https://github.com/Kenny-PR), from [Emu-Native 0.0.9](https://github.com/Kenny-PR/Emu-Native/releases/tag/0.0.9): where the motion match is weak, the generated frame fades to a plain blend instead of warping along a wrong path. The motion search also stops early on still areas and near-perfect matches.
+- **Go on anyway works on the Builds page's heat wait:** it now lifts the wait before the next game in the queue (fix from Emu-Native 0.0.9).
+
 ## 1.1.1
 
 - **EmuFlow with upstream's per-game frame generation:** on or off is kept per game; the engine (EmuFlow or Lossless) and its options stay one choice for every game.
