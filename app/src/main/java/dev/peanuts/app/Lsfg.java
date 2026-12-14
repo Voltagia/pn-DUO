@@ -13,6 +13,7 @@ import android.widget.TextView;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -40,6 +41,16 @@ final class Lsfg {
     static void on(Context c, String titleId, boolean v) { prefs(c).edit().putBoolean(titleId == null ? "lsfg" : Prefs.gameKey("lsfg", titleId), v).commit(); }
     static int engine(Context c) { return prefs(c).getInt("lsfg_engine", 0); }   // 0 Lossless, 1 own
     static boolean own(Context c) { return engine(c) == 1; }
+    /** PEANUTS DUO: EmuFlow's newer anti-ghosting mix (DM_FG_GHOST, fg_generate.comp, from Emu-Native by Kenny-PR), for every game. Off by default: it reads the pictures more often, and its cost on the Duo is not measured yet */
+    static boolean lessGhosting(Context c) { return prefs(c).getBoolean("fg_ghost", false); }
+    private static void lessGhosting(Context c, boolean v) {
+        prefs(c).edit().putBoolean("fg_ghost", v).commit();
+        File ext = c.getExternalFilesDir(null);   // GameActivity's DM_CTL: <app files>/ctl.txt (only the running game reads it), as CrtFilter sends its choice
+        if (ext == null) return;
+        try (FileWriter w = new FileWriter(new File(ext, "ctl.txt"), true)) {
+            w.write("env DM_FG_GHOST=" + (v ? 1 : 0) + "\n");
+        } catch (IOException e) { android.util.Log.w("Lsfg", "Less ghosting applies at the next start: " + e.getMessage()); }
+    }
     static int multiplier(Context c) { return prefs(c).getInt("lsfg_mult", 2); }
     static int target(Context c) { return prefs(c).getInt("lsfg_target", 0); }
     /** Motion estimation resolution, % of the picture: 50 by default (at 1280x720 on an Adreno 740, 3x at the game's own 33 fps where 100 % was not worth one
@@ -107,6 +118,7 @@ final class Lsfg {
         if (dll != null) env.add("DM_LSFG_DLL=" + dll.getPath());
         env.add("DM_LSFG=" + (on(c, titleId) ? 1 : 0));
         env.add("DM_FG_OWN=" + (own(c) ? 1 : 0));
+        env.add("DM_FG_GHOST=" + (lessGhosting(c) ? 1 : 0));
         env.add("DM_LSFG_MULT=" + multiplier(c));
         env.add("DM_LSFG_TARGET=" + target(c));
         env.add("DM_LSFG_FLOW=" + flow(c));
@@ -138,9 +150,9 @@ final class Lsfg {
         // runs at its own resolution); the frames per game frame only with a fixed rate (with a target the multiplier
         // follows the target). The target and the frames per game frame apply to both engines since stage 3, when
         // the own engine started generating.
-        LinearLayout opts = new LinearLayout(c), fixed = new LinearLayout(c), lsfgOnly = new LinearLayout(c);
-        opts.setOrientation(LinearLayout.VERTICAL); fixed.setOrientation(LinearLayout.VERTICAL); lsfgOnly.setOrientation(LinearLayout.VERTICAL);
-        Runnable vis = () -> { opts.setVisibility(on(c, titleId) ? View.VISIBLE : View.GONE); fixed.setVisibility(target(c) == 0 ? View.VISIBLE : View.GONE); lsfgOnly.setVisibility(on(c, titleId) && engine(c) == 0 ? View.VISIBLE : View.GONE); };
+        LinearLayout opts = new LinearLayout(c), fixed = new LinearLayout(c), lsfgOnly = new LinearLayout(c), ownOnly = new LinearLayout(c);
+        opts.setOrientation(LinearLayout.VERTICAL); fixed.setOrientation(LinearLayout.VERTICAL); lsfgOnly.setOrientation(LinearLayout.VERTICAL); ownOnly.setOrientation(LinearLayout.VERTICAL);
+        Runnable vis = () -> { opts.setVisibility(on(c, titleId) ? View.VISIBLE : View.GONE); fixed.setVisibility(target(c) == 0 ? View.VISIBLE : View.GONE); lsfgOnly.setVisibility(on(c, titleId) && engine(c) == 0 ? View.VISIBLE : View.GONE); ownOnly.setVisibility(own(c) ? View.VISIBLE : View.GONE); };
         CheckBox on = new CheckBox(c);
         on.setText("Frame generation");
         on.setChecked(on(c, titleId));
@@ -157,6 +169,16 @@ final class Lsfg {
         engineNote.setText("Lossless: better picture quality, at the cost of performance.\nEmuFlow: worse picture quality, but runs smoother.");
         engineNote.setTextSize(12);
         opts.addView(engineNote);
+        CheckBox ghost = new CheckBox(c);   // PEANUTS DUO
+        ghost.setText("Less ghosting (experimental)");
+        ghost.setChecked(lessGhosting(c));
+        ghost.setOnCheckedChangeListener((b, v) -> lessGhosting(c, v));
+        ownOnly.addView(ghost);
+        TextView ghostNote = new TextView(c);
+        ghostNote.setText("Fewer double edges in fast motion, and the HUD stays sharper. May use more GPU. Counts for every game.");
+        ghostNote.setTextSize(12);
+        ownOnly.addView(ghostNote);
+        opts.addView(ownOnly);
         TextView l2 =new TextView(c); l2.setText("Target frame rate"); opts.addView(l2);
         opts.addView(choice(c, TARGETS, target(c), new String[]{"Fixed", "60", "90", "120"}, v -> { prefs(c).edit().putInt("lsfg_target", v).commit(); vis.run(); apply.run(); }));
         TextView l1 = new TextView(c); l1.setText("Frames per game frame"); fixed.addView(l1);

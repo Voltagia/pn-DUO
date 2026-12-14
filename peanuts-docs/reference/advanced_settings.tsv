@@ -88,6 +88,7 @@ DM_DYNAMIC_RESOLUTION	developer	Game			text			both
 DM_EOS_STANDIN	developer	Game			text			both						
 DM_FASTBOOT	developer	Game			text			both						
 DM_FD_LOG	developer	Diagnostics			text			both						
+DM_FG_GHOST	developer	Performance			text			both						
 DM_FG_OWN	developer	Performance			text			both						
 DM_FG_STEPS	developer	Diagnostics			text			both						
 DM_FG_STILL	developer	Performance			text			both						
