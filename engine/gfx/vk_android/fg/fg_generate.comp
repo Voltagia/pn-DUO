@@ -13,6 +13,21 @@
 // blocks; the frame samples are bilinear too, so the warp lands between
 // texels. One frame of latency: the generated frame only exists once the
 // current frame has arrived.
+//
+// Ghosting package (pc.ghost, DM_FG_GHOST, Settings > Picture > EmuFlow
+// ghosting; DUO: Frame generation > Less ghosting, off by default; off is the
+// behaviour above for A/B): the motion
+// and still mask are sampled at the pixel's own position, so the field is
+// continuous across blocks instead of constant per 16x16 block and the
+// still edge is smooth instead of a step; the warp is not faded to a plain
+// crossfade where the match is bad (that crossfade is a double image), and
+// where the two warped samples disagree the mix leans on the current
+// frame's own unmoved pixel instead of averaging two positions. The
+// disagreement lean and the still-pixel (HUD) test follow afmf-linux's
+// interpolation shader (MIT, serialexperimentslainnnn/afmf-linux), adapted
+// to this chain; the continuous field and dropping a still source follow
+// Lemon FG's generate (GPL-3.0-or-later, Lemon Project). No whole project
+// is imported; these are the small pieces, credited here.
 #version 450
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
@@ -28,22 +43,45 @@ layout(push_constant) uniform Push {
     float t;         // 0 the previous frame .. 1 the current one
     float sadLo;     // mean SAD per texel at or below which the warp is full
     float sadHi;     // mean SAD per texel at or above which the warp is gone (plain crossfade)
+    float ghost;     // 1 the ghosting package above, 0 the old behaviour
 } pc;
 
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);   // output pixel
     if (p.x >= pc.srcSize.x || p.y >= pc.srcSize.y) return;
     ivec2 b = clamp(p / 16, ivec2(0), pc.gridSize - 1);   // the motion block (4 luma texels = 16 frame pixels)
-    vec4 m = texture(motionTex, (vec2(b) + 0.5) / vec2(pc.gridSize));   // (x, y) in luma texels, current -> previous; z the block's SAD
-    vec2 v = m.rg * 4.0;   // in frame pixels
-    float confidence = 1.0 - smoothstep(pc.sadLo, pc.sadHi, m.b / 16.0);   // the SAD is over the block's 16 texels
     vec2 uv = (vec2(p) + 0.5) / vec2(pc.srcSize);
-    vec2 duv = v / vec2(pc.srcSize) * confidence;
     vec4 c;
-    if (texelFetch(stillTex, b, 0).r > 0.5) {
-        c = mix(texture(prevTex, uv), texture(curTex, uv), pc.t);   // still: no warp, the mix is the same either way when nothing moved
+    if (pc.ghost > 0.5) {
+        vec2 guv = ((vec2(p) + 0.5) / 16.0) / vec2(pc.gridSize);   // the pixel's own place in the grid: bilinear between block centres
+        vec4 m = texture(motionTex, guv);
+        float still = texture(stillTex, guv).r;   // smooth 0..1 across the still edge
+        vec2 duv = m.rg * 4.0 / vec2(pc.srcSize) * (1.0 - still);
+        vec4 fromPrev = texture(prevTex, uv + pc.t * duv);
+        vec4 fromCur = texture(curTex, uv - (1.0 - pc.t) * duv);
+        c = mix(fromPrev, fromCur, pc.t);
+        vec4 own = texelFetch(curTex, p, 0);
+        vec4 ownPrev = texelFetch(prevTex, p, 0);
+        vec3 pd = abs(own.rgb - ownPrev.rgb);
+        if (max(pd.r, max(pd.g, pd.b)) <= 2.0 / 255.0 && dot(duv, duv) > 0.0) {
+            c = own;   // a still pixel on moving ground (HUD): keep it where it is
+        } else {
+            vec3 diff = abs(fromCur.rgb - fromPrev.rgb);
+            float level = 0.5 * (dot(fromCur.rgb, vec3(1.0 / 3.0)) + dot(fromPrev.rgb, vec3(1.0 / 3.0)));
+            float disagreement = max(diff.r, max(diff.g, diff.b)) / (level + 0.05);
+            float unmoved = smoothstep(0.15, 0.6, disagreement) * (1.0 - still);
+            if (unmoved > 0.0) c = mix(c, own, unmoved);
+        }
     } else {
-        c = mix(texture(prevTex, uv + pc.t * duv), texture(curTex, uv - (1.0 - pc.t) * duv), pc.t);
+        vec4 m = texture(motionTex, (vec2(b) + 0.5) / vec2(pc.gridSize));
+        vec2 v = m.rg * 4.0;
+        float confidence = 1.0 - smoothstep(pc.sadLo, pc.sadHi, m.b / 16.0);
+        vec2 duv = v / vec2(pc.srcSize) * confidence;
+        if (texelFetch(stillTex, b, 0).r > 0.5) {
+            c = mix(texture(prevTex, uv), texture(curTex, uv), pc.t);
+        } else {
+            c = mix(texture(prevTex, uv + pc.t * duv), texture(curTex, uv - (1.0 - pc.t) * duv), pc.t);
+        }
     }
     imageStore(dstImg, p, c);
 }
