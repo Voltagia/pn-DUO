@@ -344,6 +344,7 @@ void fg_chain_shared(fg_chain *c, VkCommandBuffer cb, uint64_t count) {
         vk.vkCmdPushConstants(cb, c->luma_pass.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
         vk.vkCmdDispatch(cb, groups(dst->ext.width, 3), groups(dst->ext.height, 3), 1);
     }
+    if (vka_fg_step_on) vka_fg_step(cb, FG_STEP_LUMA);   // DUO: DM_FG_STEPS
     // The motion search, coarsest level first so each level reads the motion
     // the level above just wrote. early_sad is the search's predictor
     // early-out on mean SAD per texel (fg_search.comp): half the still
@@ -359,6 +360,7 @@ void fg_chain_shared(fg_chain *c, VkCommandBuffer cb, uint64_t count) {
         vk.vkCmdPushConstants(cb, c->search_pass.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
         vk.vkCmdDispatch(cb, groups(dst->ext.width, 3), groups(dst->ext.height, 3), 1);
     }
+    if (vka_fg_step_on) vka_fg_step(cb, FG_STEP_SEARCH);   // DUO
     // The still mask, from this frame's and the previous frame's level-0 luma
     cbar(cb);
     {   fimg *dst = c->still;
@@ -369,6 +371,7 @@ void fg_chain_shared(fg_chain *c, VkCommandBuffer cb, uint64_t count) {
         vk.vkCmdPushConstants(cb, c->still_pass.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
         vk.vkCmdDispatch(cb, groups(dst->ext.width, 3), groups(dst->ext.height, 3), 1);
     }
+    if (vka_fg_step_on) vka_fg_step(cb, FG_STEP_STILL);   // DUO
     // This pair's motion becomes the previous pair's for the next frame
     barrier(cb, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
     for (int l = 0; l < FG_LEVELS; l++) {
@@ -376,6 +379,7 @@ void fg_chain_shared(fg_chain *c, VkCommandBuffer cb, uint64_t count) {
                           {c->motion[l]->ext.width, c->motion[l]->ext.height, 1}};
         vk.vkCmdCopyImage(cb, c->motion[l]->img, VK_IMAGE_LAYOUT_GENERAL, c->motion_prev[l]->img, VK_IMAGE_LAYOUT_GENERAL, 1, &cp);
     }
+    if (vka_fg_step_on) vka_fg_step(cb, FG_STEP_COPIES);   // DUO
     barrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 }
 
@@ -396,5 +400,6 @@ void fg_chain_generate(fg_chain *c, VkCommandBuffer cb, uint64_t count, size_t n
     vk.vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, c->gen_pass.pl, 0, 1, &c->gen_sets[slot][gen], 0, NULL);
     vk.vkCmdPushConstants(cb, c->gen_pass.pl, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
     vk.vkCmdDispatch(cb, groups(c->ext.width, 3), groups(c->ext.height, 3), 1);
+    if (vka_fg_step_on) vka_fg_step(cb, FG_STEP_GENERATE);   // DUO
 }
 #endif

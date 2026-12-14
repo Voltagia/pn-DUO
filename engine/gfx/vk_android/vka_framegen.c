@@ -124,6 +124,52 @@ static void ft_read(unsigned k, int own) {   // slot k's fence is done: its two 
     }
 }
 
+// DUO: DM_FG_STEPS=<n> (live, default 10; 0 = off): EmuFlow's GPU time step by step, on one generating game frame in n: a timestamp after the input copy, the still check's
+// thumbnail, the lumas, the motion search, the still mask, the motion copies and the generated frames (fg_chain.c marks its own), averaged over 5 s into one
+// "[vk] frame generation steps" line. The idea is Emu-Native's per-pass timing (Kenny-PR, f381f73e0), here on this file's own queries and without DM_VK_GPUPROF, which
+// times the whole game frame and stalls it. The other frames record no mark. vka_present.c times the picture's scaling under the same switch
+enum { FS_MARKS = 1 + FG_STEP_N + LSFG_MAX_GENERATIONS };
+static struct { VkQueryPool qp; int ok, slot, n[NFG], step[NFG][FS_MARKS]; double sum[FG_STEP_N], t0; unsigned frames, seen; } FS = {.ok = -1};
+int vka_fg_step_on;
+static int fs_init(void) {
+    if (FS.ok >= 0) return FS.ok;
+    FS.ok = 0;
+    PFN_vkCreateQueryPool create = (PFN_vkCreateQueryPool)vk.vkGetDeviceProcAddr(V.dev, "vkCreateQueryPool");
+    VkQueryPoolCreateInfo ci = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = NFG * FS_MARKS};
+    if (!ft_init() || !create || create(V.dev, &ci, NULL, &FS.qp)) { VLOG("frame generation steps: no timestamps"); return 0; }
+    FS.ok = 1;
+    return 1;
+}
+void vka_fg_step(VkCommandBuffer cb, int step) {   // step ended (-1: the first mark, where the input copy starts)
+    int k = FS.slot;
+    if (!vka_fg_step_on || FS.n[k] >= FS_MARKS) return;
+    FS.step[k][FS.n[k]] = step;
+    FT.write(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, FS.qp, (uint32_t)(k * FS_MARKS + FS.n[k]++));
+}
+static void fs_begin(VkCommandBuffer cb, unsigned k, int generating) {
+    int every = VKA_ENV("DM_FG_STEPS", 10);
+    vka_fg_step_on = 0;
+    if (k >= NFG || !generating || every <= 0 || FS.seen++ % (unsigned)every || !fs_init()) return;
+    FS.slot = (int)k; FS.n[k] = 0; vka_fg_step_on = 1;
+    FT.reset(cb, FS.qp, k * FS_MARKS, FS_MARKS);
+    vka_fg_step(cb, -1);
+}
+static void fs_read(unsigned k) {   // slot k's fence is done
+    if (k >= NFG || !FS.n[k]) return;
+    uint64_t t[FS_MARKS]; int n = FS.n[k];
+    FS.n[k] = 0;
+    if (FT.get(V.dev, FS.qp, k * FS_MARKS, (uint32_t)n, sizeof t, t, sizeof t[0], VK_QUERY_RESULT_64_BIT)) return;
+    for (int i = 1; i < n; i++) if (t[i] > t[i - 1]) FS.sum[FS.step[k][i]] += (double)(t[i] - t[i - 1]) * FT.ns / 1e6;
+    FS.frames++;
+    double now = mono_s();
+    if (!FS.t0) FS.t0 = now;
+    if (now - FS.t0 < 5.0) return;
+    const double *s = FS.sum, f = FS.frames;
+    VLOG("frame generation steps (EmuFlow): input copy %.2f, still check %.2f, luma %.2f, motion search %.2f, still mask %.2f, motion copies %.2f, generate %.2f ms a game frame, over %u timed frames",
+         s[FG_STEP_INPUT] / f, s[FG_STEP_THUMB] / f, s[FG_STEP_LUMA] / f, s[FG_STEP_SEARCH] / f, s[FG_STEP_STILL] / f, s[FG_STEP_COPIES] / f, s[FG_STEP_GENERATE] / f, FS.frames);
+    memset(FS.sum, 0, sizeof FS.sum); FS.frames = 0; FS.t0 = now;
+}
+
 // DUO: DM_FG_STILL (live, default 1): no frame generation while the picture is still. Each game frame the GPU blits the window texture to a 160x90 thumbnail and copies
 // it to host memory (57.6 KB); the CPU compares it with the previous one once that submission is done (no wait: the slot's fence, checked without blocking). After
 // STILL_RUN game frames in a row with at most STILL_MAX of the 14,400 thumbnail pixels changed by more than STILL_DIFF in a channel, the chain's work (shared and
@@ -462,6 +508,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
             return 0;
         }
         ft_read(k, own);   // DUO: this slot's last frame generation GPU time
+        fs_read(k);        // DUO: and its steps, when it was a timed one
         if (S.ok > 0) st_poll();   // DUO: and its still-check reading (done now), before the readback slot is written again
         if (S.ok > 0 && S.pend[k]) { S.pend[k] = 0; S.next = S.seq[k] + 1; }   // (a reading never left behind: the ones after it are read in order)
     }
@@ -472,6 +519,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
     vk.vkBeginCommandBuffer(cb, &bi);
     vka_barrier(cb);   // the replay's writes to the window texture, and the presents still reading the outputs (earlier submissions)
     if (k < NFG && ft_init()) { FT.reset(cb, FT.qp, 2 * k, 2); FT.write(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, FT.qp, 2 * k); }   // DUO: frame generation's GPU time
+    fs_begin(cb, k, own && ng > 0);   // DUO: DM_FG_STEPS
     VkImage input = own ? fg_chain_input(F.own, count) : lsfg_chain_input(F.chain, count);
     if (wv) {   // the same rectangle as the blit (1:1, no flip), without the read in the image's format
         VkImageCopy c = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {cx, cy, 0}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, 0}, {(uint32_t)cw, (uint32_t)ch, 1}};
@@ -480,6 +528,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{cx, cy, 0}, {cx + cw, cy + ch, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {cw, ch, 1}}};
         vk.vkCmdBlitImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, input, VK_IMAGE_LAYOUT_GENERAL, 1, &b, VK_FILTER_NEAREST);
     }
+    if (vka_fg_step_on) vka_fg_step(cb, FG_STEP_INPUT);   // DUO
     int thumb = 0;
     if (still_on && k < NFG) {   // DUO: the still check's thumbnail of this game frame (see st_init)
         VkImageMemoryBarrier ib = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = 0, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT,
@@ -496,12 +545,14 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         VkMemoryBarrier hb = {VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .dstAccessMask = VK_ACCESS_HOST_READ_BIT};
         vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_HOST_BIT, 0, 1, &hb, 0, NULL, 0, NULL);
         thumb = 1;
+        if (vka_fg_step_on) vka_fg_step(cb, FG_STEP_THUMB);   // DUO
     }
     if (still_skip) { }   // DUO: a still picture: none of the chain's work (the input copy above stays, for the pair after it)
     else if (own) fg_chain_shared(F.own, cb, count);   // the luma pyramid, motion search and still mask, every frame
     else if (warm) lsfg_chain_shared(F.chain, cb, count);
     if (own) for (size_t g = 0; g < ng; g++) fg_chain_generate(F.own, cb, count, ng, g);
     else for (size_t g = 0; g < ng; g++) lsfg_chain_generate(F.chain, cb, count, ng, g);
+    vka_fg_step_on = 0;   // DUO
     vka_barrier(cb);   // the outputs for the presents after this
     if (k < NFG && FT.ok > 0) { FT.write(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, FT.qp, 2 * k + 1); FT.on[k] = 1; FT.ng[k] = (int)ng; }
     vk.vkEndCommandBuffer(cb);
@@ -520,7 +571,7 @@ int vka_fg_frame(uint64_t serial, const int *crop, double period, uint64_t fence
         // No work will signal the reset fence or fill this input. Leave the slot idle and retry the same input index on the next game frame.
         vka_tex_drop(im); F.fr[k].held = NULL;
         F.count = count; F.warm_streak = 0; F.pacer.issued = 0; ng = 0;
-        if (k < NFG) FT.on[k] = 0;   // DUO: no GPU time to read from this slot
+        if (k < NFG) FT.on[k] = FS.n[k] = 0;   // DUO: no GPU time (nor steps) to read from this slot
     }
     { static int last, left; int d = VKA_ENV("DM_LSFG_DUMP", 0);   // (see fg_dump)
       if (d != last) { last = d; left = d > 0 ? d : 0; }
