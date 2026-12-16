@@ -11,6 +11,7 @@ Only `- ` lines count. Upstream's own changes do not go here: the notes link ups
 - **EmuFlow ghosts less,** by [Kenny-PR](https://github.com/Kenny-PR), from [Emu-Native 0.0.9](https://github.com/Kenny-PR/Emu-Native/releases/tag/0.0.9): where the motion match is weak, the generated frame fades to a plain blend instead of warping along a wrong path. The motion search also stops early on still areas and near-perfect matches.
 - **Less ghosting (experimental),** by [Kenny-PR](https://github.com/Kenny-PR), from [Emu-Native 0.1.0](https://github.com/Kenny-PR/Emu-Native/releases/tag/v0.1.0): a new EmuFlow option for fewer double edges in fast motion and a steadier HUD. Off by default, as it may use more GPU; find it under Frame generation with EmuFlow picked. It can be switched while a game runs.
 - **More GPU times in the game's log:** each EmuFlow step, and the upscale of every game and generated frame.
+- **Background off fast cores (experimental),** by [Kenny-PR](https://github.com/Kenny-PR), from Emu-Native's bg-threads-test branch: shader work done in the background while you play stays off the processor's fastest cores, so the game keeps them. Off by default, as it is not measured on the Duo yet; find it in Settings › Graphics, under Use fast cores.
 - **Go on anyway works on the Builds page's heat wait:** it now lifts the wait before the next game in the queue (fix from Emu-Native 0.0.9).
 
 ## 1.1.1
