@@ -303,11 +303,20 @@ int main(void) {
         self.run_c(r'''
 #include <assert.h>
 #include <stdatomic.h>
+#include <stdint.h>
 #include <vulkan/vulkan_core.h>
 static struct { struct { void *held; VkFence fence; int submitted; } fr[1]; struct { int issued; } pacer; int count, warm_streak, prev_ng; } F;
 static struct { VkDevice dev; } V;
 static int image, next, drops, waits, lost;
 static VkResult wait_result;
+// DUO: the fork's lines in the same stretch (frame generation's GPU time, its steps and the still check, vka_framegen.c), stood in for
+#define NFG 1
+static struct { int on[NFG], st[NFG]; } FT;
+static struct { int ok, n[NFG]; } FS;
+static struct { int ok, pend[NFG]; uint64_t seq[NFG], next, sub; } S;
+static void ft_read(unsigned k, int own) { (void)k; (void)own; }
+static void fs_read(unsigned k) { (void)k; }
+static void st_poll(void) { }
 static VkResult wait_fence(VkDevice dev, ...) { (void)dev; waits++; return wait_result; }
 static struct { VkResult (*vkWaitForFences)(VkDevice, ...); } vk = {wait_fence};
 #define VRED(...) ((void)0)
@@ -315,6 +324,7 @@ static struct { VkResult (*vkWaitForFences)(VkDevice, ...); } vk = {wait_fence};
 static void vka_tex_drop(void *im) { assert(im == (wait_result ? &next : &image)); drops++; }
 static int frame(void *im, VkResult r) {
     int k = 0, count = F.count, ng = 1;
+    int own = 0, thumb = 0, still_skip = 0;   // DUO
     F.count = count + 1;
     F.pacer.issued = F.warm_streak = 1;
 ''' + src[reuse:src.index('vk.vkResetFences', reuse)] + src[submit:src.index('    { static int last, left;', submit)] + r'''
