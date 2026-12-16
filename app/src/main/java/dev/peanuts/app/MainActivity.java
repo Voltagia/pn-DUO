@@ -387,6 +387,8 @@ public final class MainActivity extends Activity {
         perf.addView(ResScale.defaultRow(this).view);   // PEANUTS: Resolution scale's default for every game
         perf.addView(new Ui.Setting(this, "🚀", "Use fast cores", null).toggle(this, Prefs.pinThreads(this), (b, on) -> Prefs.pinThreadsDefault(this, on))
                 .value("Keeps the busiest threads off the small cores").view);
+        perf.addView(new Ui.Setting(this, "🧵", "Background off fast cores", null).toggle(this, Prefs.bgOffPrime(this), (b, on) -> Prefs.bgOffPrime(this, on))
+                .value("Shader work during play stays off the fastest cores").view);   // from Kenny-PR's Emu-Native (bg-threads-test)
         // PEANUTS: the Xbox button label swap row is removed (owner 2026-11-26; Prefs.dropXboxSwap)
         upsRow = new Ui.Setting(this, "🔍", "Upscaler", v -> pick("Upscaler", GameUpscaler.MODES, GameUpscaler.mode(this), w -> GameUpscaler.modeDefault(this, w))).chevron(this);
         perf.addView(upsRow.view);

@@ -319,11 +319,14 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
     private static boolean pinnedAway;
     // PEANUTS: keep the launched pack's tuning when a new Activity attaches to the same host.
     private static boolean tuneMainThread, pinnedSeparateMain;
+    private static boolean bgPlaced;   // Background off fast cores is in force (undone when the switch is off)
     private void pinTick() {
         boolean asked = Prefs.pinThreads(this, titleId());
+        boolean bg = Prefs.bgOffPrime(this);   // Background off fast cores (nxlaunch.c placeBackgroundThreads)
         // PEANUTS: stopped (Home, another app full screen) the game is suspended and Android has the process in background: no placement each second for it
         // (a /proc scan of every thread on this thread); onStart starts the loop again, which undoes a placement made before the stop once the game is the top app
         if (!asked && stopped) return;
+        if (!bg && bgPlaced) { try { Native.unplaceBackgroundThreads(); } catch (UnsatisfiedLinkError ignored) {} bgPlaced = false; }
         // PEANUTS: undo the opt-in placement when the player turns off Use fast cores.
         boolean separateMain = asked && tuneMainThread;
         if (pinnedSeparateMain && !separateMain) Native.unpinThreads();
@@ -335,14 +338,17 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             if (!demoted) { try { Native.unpinThreads(); } catch (UnsatisfiedLinkError ignored) {} }   // Android's move back did not give them all cores (Thor, 2026-11-24)
             android.util.Log.i("peanuts", demoted ? "not Android's top app (cpu group " + group + "): the game's threads go to the fast cores while it lasts" : "Android's top app again: thread placement ends");
         }
-        if (!asked && !demoted && topResumed) return;   // the top app, and Android placed the threads back itself: the loop ends (losing the top activity starts it again)
-        if ((asked || demoted) && Native.pinThreads(separateMain) < 0) return;   // PEANUTS
-        ui.postDelayed(pinRun, asked ? 5000 : 1000);   // not the top activity: looked at each second (the group follows a moment after)
+        if (!asked && !demoted && topResumed && !bg) return;   // the top app, and Android placed the threads back itself: the loop ends (losing the top activity starts it again)
+        boolean placed = false;
+        if (asked || demoted) placed = Native.pinThreads(separateMain) >= 0;   // PEANUTS
+        if (bg) { int r = Native.placeBackgroundThreads(); if (r >= 0) { bgPlaced = true; placed = true; } }   // Background off fast cores
+        if (!placed) return;   // the phone reports no clocks (or every core is a fastest one): leave the scheduler alone
+        ui.postDelayed(pinRun, asked || (topResumed && !demoted) ? 5000 : 1000);   // not the top activity: looked at each second (the group follows a moment after)
     }
     /** At the start and when a recreated screen attaches to the running game (attach: the old screen's loops were stopped); one loop, never two */
     private void pinStart() {
         ui.removeCallbacks(pinRun);
-        if (Prefs.pinThreads(this, titleId()) || !topResumed || pinnedAway || pinnedSeparateMain) ui.postDelayed(pinRun, 2000);   // PEANUTS: restore placement in top-app
+        if (Prefs.pinThreads(this, titleId()) || Prefs.bgOffPrime(this) || bgPlaced || !topResumed || pinnedAway || pinnedSeparateMain) ui.postDelayed(pinRun, 2000);   // PEANUTS: restore placement in top-app
     }
     /** This process's cgroup for the CPU ("top-app", "foreground", "background", ...) from /proc/self/cgroup; null when it cannot be read */
     static String cpuGroup() {

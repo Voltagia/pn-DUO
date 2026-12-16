@@ -863,6 +863,75 @@ JNIEXPORT jint JNICALL Java_dev_peanuts_app_Native_unpinThreads(JNIEnv *env, jcl
     closedir(d);
     return freed;
 }
+// Background off fast cores (Native.placeBackgroundThreads, Settings > Graphics > Background off fast cores), from Kenny-PR's Emu-Native test branch
+// bg-threads-test (dda20e2be): the background compile threads are kept off the fastest cores (the top cpuinfo_max_freq cluster) while the game runs, so shader
+// work done during play does not compete with the game and the replay for them. The threads are vka_pso.c's pipeline threads (prewarm, optimizer, compute
+// warm-up, asynchronous pipelines, the compute lane, shader parts) and the pipeline-cache saver. Not placed: vk-psoprep (the preparing step the player waits for)
+// and vk-upload (a frame waits for its helpers). pinThreads never places these names, so the two do not fight. Checked every few seconds from GameActivity.
+// PEANUTS DUO: the Retroid Pocket Duo keeps the app off cpu0-2 (see place_tick): the kernel narrows the set to the app's cores, so a thread's affinity read back
+// is that narrower set, kept in eff after the first placement, so later calls do not place the same thread again. Returns the number placed by this call, -1 when
+// the phone reports no clocks or every core is a fastest one
+static int bg_thread_name(const char *name) {
+    static const char *const names[] = {"vk-prewarm", "vk-psopt", "vk-cswarm", "vk-psoasync", "vk-psopre", "vk-cslane", "vk-pcache"};
+    for (size_t i = 0; i < sizeof names / sizeof *names; i++) if (!strcmp(name, names[i])) return 1;
+    return 0;
+}
+JNIEXPORT jint JNICALL Java_dev_peanuts_app_Native_placeBackgroundThreads(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    static cpu_set_t slow, eff; static int ready, have_eff;   // ready: 0 unread, 1 set known, -1 nothing to do
+    if (!ready) {
+        int n = (int)sysconf(_SC_NPROCESSORS_CONF); if (n > CPU_SETSIZE) n = CPU_SETSIZE;
+        long top = 0;
+        for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k > top) top = k; }
+        if (!top) { ready = -1; return -1; }   // no cpufreq: leave the scheduler alone
+        CPU_ZERO(&slow);
+        for (int c = 0; c < n; c++) { long k = cpu_max_khz(c); if (k && k < top) CPU_SET(c, &slow); }
+        if (!CPU_COUNT(&slow)) { ready = -1; fprintf(stderr, "[nxlaunch] background threads: every core is a fastest one, nothing to keep them off\n"); return -1; }
+        ready = 1;
+        fprintf(stderr, "[nxlaunch] background threads off the fast cores: shader work on the cores below %ld MHz\n", top / 1000);
+    }
+    if (ready < 0) return -1;
+    DIR *d = opendir("/proc/self/task"); if (!d) return 0;
+    int placed = 0; struct dirent *e;
+    while ((e = readdir(d))) {
+        int tid = atoi(e->d_name); if (tid <= 0) continue;
+        char path[64], name[32] = ""; snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid);
+        FILE *f = fopen(path, "r"); if (!f) continue;
+        if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
+        name[strcspn(name, "\n")] = 0;
+        if (!bg_thread_name(name)) continue;
+        cpu_set_t cur;
+        if (!sched_getaffinity(tid, sizeof cur, &cur) && (CPU_EQUAL(&cur, &slow) || (have_eff && CPU_EQUAL(&cur, &eff)))) continue;
+        if (sched_setaffinity(tid, sizeof slow, &slow)) continue;   // fails while a core is parked: the next call places it
+        placed++;
+        if (!have_eff && !sched_getaffinity(tid, sizeof eff, &eff)) {
+            have_eff = 1;
+            fprintf(stderr, "[nxlaunch] background threads off the fast cores: on %d core(s) (the app's cores among the slower ones)\n", CPU_COUNT(&eff));
+        }
+    }
+    closedir(d);
+    return placed;
+}
+// That placement undone (the switch turned off): the background threads get every core again
+JNIEXPORT jint JNICALL Java_dev_peanuts_app_Native_unplaceBackgroundThreads(JNIEnv *env, jclass cls) {
+    (void)env; (void)cls;
+    cpu_set_t all; CPU_ZERO(&all);
+    int n = (int)sysconf(_SC_NPROCESSORS_CONF); if (n > CPU_SETSIZE) n = CPU_SETSIZE;
+    for (int c = 0; c < n; c++) CPU_SET(c, &all);
+    DIR *d = opendir("/proc/self/task"); if (!d) return 0;
+    int freed = 0; struct dirent *e;
+    while ((e = readdir(d))) {
+        int tid = atoi(e->d_name); if (tid <= 0) continue;
+        char path[64], name[32] = ""; snprintf(path, sizeof path, "/proc/self/task/%d/comm", tid);
+        FILE *f = fopen(path, "r"); if (!f) continue;
+        if (!fgets(name, sizeof name, f)) name[0] = 0; fclose(f);
+        name[strcspn(name, "\n")] = 0;
+        if (!bg_thread_name(name)) continue;
+        if (!sched_setaffinity(tid, sizeof all, &all)) freed++;   // the kernel keeps them to the cpuset's cores
+    }
+    closedir(d);
+    return freed;
+}
 JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_fpsLimitSet(JNIEnv *env, jclass cls, jint fps) { (void)env; (void)cls; if (nxhost_fps_limit_set) nxhost_fps_limit_set(fps); }
 // Full game speed at low frame rates, live from the in-game panel (Native.decoupleSet)
 JNIEXPORT void JNICALL Java_dev_peanuts_app_Native_decoupleSet(JNIEnv *env, jclass cls, jboolean on) { (void)env; (void)cls; if (nxhost_fps_decouple_set) nxhost_fps_decouple_set(on ? 1 : 0); }
