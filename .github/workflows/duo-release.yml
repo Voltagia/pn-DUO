@@ -11,8 +11,9 @@
 name: duo-release
 
 on:
-  schedule:
-    - cron: '23 */6 * * *'   # every 6 hours
+  # Scheduled runs are off for now (the owner, 2026-12-17): builds only from Run workflow. To turn them back on, put these two lines back under on:
+  # schedule:
+  #   - cron: '23 */6 * * *'   # every 6 hours
   workflow_dispatch:
     inputs:
       beta:
