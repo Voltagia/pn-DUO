@@ -12,6 +12,7 @@ Only `- ` lines count. Upstream's own changes do not go here: the notes link ups
 - **Less ghosting (experimental),** by [Kenny-PR](https://github.com/Kenny-PR), from [Emu-Native 0.1.0](https://github.com/Kenny-PR/Emu-Native/releases/tag/v0.1.0): a new EmuFlow option for fewer double edges in fast motion and a steadier HUD. Off by default, as it may use more GPU; find it under Frame generation with EmuFlow picked. It can be switched while a game runs.
 - **More GPU times in the game's log:** each EmuFlow step, and the upscale of every game and generated frame.
 - **Background off fast cores (experimental),** by [Kenny-PR](https://github.com/Kenny-PR), from Emu-Native's bg-threads-test branch: shader work done in the background while you play stays off the processor's fastest cores, so the game keeps them. Off by default, as it is not measured on the Duo yet; find it in Settings › Graphics, under Use fast cores.
+- **Your screen rate stays with frame generation on:** the app no longer drops the screen to 60 Hz (Peanuts Native 0.2.2 started asking for it while a game loads, and it then stayed). It only asks for a faster rate when the generated frames need one; 60 Hz is used when you set it, or battery saver does.
 - **Go on anyway works on the Builds page's heat wait:** it now lifts the wait before the next game in the queue (fix from Emu-Native 0.0.9).
 
 ## 1.1.1

@@ -134,7 +134,8 @@ public class DisplayTest {
         window.update(activity,"120 0 30 30",0); expect(activity.window.updates,updates);
         window.update(activity,"120 0 60 60",0); expect(activity.window.attrs.preferredDisplayModeId,4);   // a 60 limit: the 30 rule's 60 Hz suits 60 too, so it stays (no switch)
         window.update(activity,"120 0 30 30",0);
-        window.update(activity,"120 0 30 30",1); expect(activity.window.attrs.preferredDisplayModeId,4);   // a 30 cap at frame generation 2x shows 60: the panel's 60 Hz stays
+        window.update(activity,"120 0 30 30",1); expect(activity.window.attrs.preferredDisplayModeId,0);   // DUO: with frame generation on, the 60 Hz asked for the cap goes: the panel's own rate
+
         // cap 30, then 120: releasing the 60 Hz request left the panel at 60 Hz (AYN Thor), so 120 is asked, and kept once the panel runs it
         android.view.Display.Mode low=new android.view.Display.Mode(4,1920,1080,60);
         window.update(activity,"120 0 30 30",0); activity.display=new android.view.Display(low,new android.view.Display.Mode[]{high,low});
@@ -248,6 +249,7 @@ public class DisplayTest {
                 p144=new android.view.Display.Mode(7,1920,1080,144);
         fg.display=new android.view.Display(p60b,new android.view.Display.Mode[]{p60b,p90,p144});
         window.clear(fg); fg.window.attrs.preferredDisplayModeId=0;
+        window.update(fg,"45 16 60 0",1,90,2); expect(fg.window.attrs.preferredDisplayModeId,0);   // DUO: the panel's own rate is learnt first (two updates)
         window.update(fg,"45 16 60 0",1,90,2); expect(fg.window.attrs.preferredDisplayModeId,6);   // the 90 Hz the target needs, not the panel's 60
         fg.display=new android.view.Display(p90,new android.view.Display.Mode[]{p60b,p90,p144});
         for(int i=0;i<6;i++){window.update(fg,"45 16 60 0",1,90,2); expect(fg.window.attrs.preferredDisplayModeId,6);}   // kept, no switch
@@ -255,6 +257,18 @@ public class DisplayTest {
         window.update(fg,"60 0 60 60",0,0,2); expect(fg.window.attrs.preferredDisplayModeId,3);   // frame generation off: the even rule's 60 for 60 fps
         fg.display=new android.view.Display(p60b,new android.view.Display.Mode[]{p60b});
         window.update(fg,"60 0 60 60",1,120,2); expect(fg.window.attrs.preferredDisplayModeId,0);   // a 60 Hz-only panel: released, no request
+        // DUO: the player's 120 Hz stays: a rate while the game loads (50 at 2x) would ask the slowest mode above it, 60 Hz, which a 30 cap at 2x then kept
+        Activity duo=new Activity();
+        android.view.Display.Mode d120=new android.view.Display.Mode(1,1080,1920,120), d60=new android.view.Display.Mode(2,1080,1920,60);
+        duo.display=new android.view.Display(d120,new android.view.Display.Mode[]{d120,d60});
+        window.clear(duo);
+        expect(RunningDisplayPolicy.framegenMode(50,0,1080,1920,120,new Mode[]{new Mode(1,1080,1920,120),new Mode(2,1080,1920,60)}),2);   // upstream's choice: 60 Hz
+        for(int i=0;i<3;i++){window.update(duo,"60 0 60 60",1,50,2); expect(duo.window.attrs.preferredDisplayModeId,0);}   // the DUO's: none, 120 Hz stays
+        window.update(duo,"120 0 30 30",1,0,2); expect(duo.window.attrs.preferredDisplayModeId,0);   // 30 at 2x on 120 Hz: no request
+        duo.window.attrs.preferredDisplayModeId=2;   // a 60 Hz request left from before
+        window.update(duo,"120 0 30 30",1,0,2); expect(duo.window.attrs.preferredDisplayModeId,0);   // dropped: slower than the player's 120
+        window.clear(duo); duo.display=new android.view.Display(d60,new android.view.Display.Mode[]{d120,d60});   // the player set 60 Hz
+        for(int i=0;i<3;i++){window.update(duo,"120 0 30 30",1,0,2); expect(duo.window.attrs.preferredDisplayModeId,0);}   // 60 Hz is theirs: nothing asked
     }
 }
 ''',

@@ -9,6 +9,9 @@ import android.view.WindowManager;
  * The running game's display mode request: frame generation's output rate when it is on (RunningDisplayPolicy.framegenMode), 60 Hz for a held 30 fps cap
  * (RunningDisplayPolicy.mode), else on the device's own screen a mode the game's frame rate falls on evenly (even, RunningDisplayPolicy.evenMode), else on a
  * TV or monitor 60 Hz when it runs 30 or 50 Hz (tv).
+ * PEANUTS DUO: with frame generation on, never a mode slower than the panel's own rate (the one the player set in Android, ownRate): upstream's request took the
+ * Retroid Pocket Duo from the player's 120 Hz to 60 Hz in Digimon Story Time Stranger (a 30 cap at 2x: the rate while it loads asked 60 Hz, which then fit 60 and
+ * stayed; log 20261216-212207). A faster mode the generated frames need is still asked.
  */
 public final class RunningDisplayMode {
     public void update(Activity activity, String status, int frameGenerationEnabled) {
@@ -37,6 +40,7 @@ public final class RunningDisplayMode {
                     selected = even(RunningDisplayPolicy.contentRate(status), frameGenerationEnabled, current, activity.getWindow().getAttributes().preferredDisplayModeId, modes);
             }
             if (selected == 0 && frameGenerationEnabled == 0) selected = tv(activity, display, modes);
+            if (!dev.peanuts.Screens.onTv(activity)) selected = notSlower(activity, current, selected, frameGenerationEnabled, modes);   // PEANUTS DUO
         }
         apply(activity, selected);
     }
@@ -68,9 +72,24 @@ public final class RunningDisplayMode {
         return lower;
     }
 
+    /** PEANUTS DUO: the panel's own rate, the fastest it ran with no request of this window for two updates in a row (a switch back after a release takes under a
+     *  second: one update may still show the old mode); 0 until known. With frame generation on a request slower than it is dropped, and none is made before it is
+     *  known: the player's own rate is kept (60 Hz only when the player set 60 Hz, or battery saver holds it) */
+    private float ownRate;
+    private int ownSeen;
+    private int notSlower(Activity activity, Display.Mode current, int selected, int frameGenerationEnabled, RunningDisplayPolicy.Mode[] modes) {
+        if (activity.getWindow().getAttributes().preferredDisplayModeId == 0) { if (++ownSeen >= 2) ownRate = Math.max(ownRate, current.getRefreshRate()); }
+        else ownSeen = 0;
+        if (frameGenerationEnabled == 0 || selected == 0) return selected;
+        if (ownRate <= 0) return 0;
+        for (RunningDisplayPolicy.Mode m : modes) if (m.id == selected && m.hz < ownRate * 0.99f) return 0;
+        return selected;
+    }
+
     /** Released while the game is paused or in the background; on a TV the 60 Hz request stays, so the TV does not switch its mode back and forth (each switch is a moment of black) */
     public void clear(Activity activity) {
         ceiling = 0; waited = 0; rate = 0; sinceCeiling = 0; retryAfter = RETRY;   // the next start asks the fastest even mode again
+        ownRate = 0; ownSeen = 0;   // PEANUTS DUO: learnt again (the player may change it while the game is away)
         Display display = activity.getDisplay();
         apply(activity, display == null || activity.isFinishing() ? 0 : tv(activity, display, null));
     }
