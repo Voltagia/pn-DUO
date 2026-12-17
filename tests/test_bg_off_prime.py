@@ -39,7 +39,7 @@ class BgOffPrime(unittest.TestCase):
 
     def test_names_exist(self):
         # each placed name is a thread the engine starts, so a rename upstream shows here
-        src = '\n'.join(p.read_text(encoding='utf-8', errors='replace') for p in (REPO / 'dm').rglob('*.c'))
+        src = '\n'.join(p.read_text(encoding='utf-8', errors='replace') for p in (REPO / 'engine').rglob('*.c'))
         for name in ('vk-prewarm', 'vk-psopt', 'vk-cswarm', 'vk-psoasync', 'vk-psopre', 'vk-cslane', 'vk-pcache'):
             self.assertRegex(src, re.escape(f'"{name}'))
 
