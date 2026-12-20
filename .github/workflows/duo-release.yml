@@ -144,7 +144,9 @@ jobs:
             git merge-base --is-ancestor "$TAG^{commit}" "$onto" || { printf '%s\n' "## Upstream $BASE_REF does not contain $TAG" "" "Nothing was published." > "$ISSUE"; exit 1; }
             echo "Rebased onto upstream $BASE_REF at $(git rev-parse --short "$onto"), $(git rev-list --count "$TAG..$onto") commits after $TAG" >> "$GITHUB_STEP_SUMMARY"
             # The notes name upstream's state only, never its changes: its release and the commit built (a player follows the links for what they hold)
-            printf '\n%s\n' "Built on upstream Peanuts Native [$TAG](https://github.com/$UPSTREAM/releases/tag/$TAG) and its latest \`$BASE_REF\` build, [\`$(git rev-parse --short "$onto")\`](https://github.com/$UPSTREAM/commits/$onto) ($(git rev-list --count "$TAG..$onto") commits after it)." >> "$RUNNER_TEMP/notes.md"
+            # A commit given as the base is named as a dev commit, not as a branch
+            if printf '%s' "$BASE_REF" | grep -Eq '^[0-9a-f]{7,40}$'; then built="the \`dev\` commit"; else built="its latest \`$BASE_REF\` build,"; fi
+            printf '\n%s\n' "Built on upstream Peanuts Native [$TAG](https://github.com/$UPSTREAM/releases/tag/$TAG) and $built [\`$(git rev-parse --short "$onto")\`](https://github.com/$UPSTREAM/commits/$onto) ($(git rev-list --count "$TAG..$onto") commits after it)." >> "$RUNNER_TEMP/notes.md"
           else
             onto=$(git rev-parse "$TAG^{commit}")
           fi
