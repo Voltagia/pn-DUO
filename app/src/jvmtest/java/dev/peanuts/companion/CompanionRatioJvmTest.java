@@ -1,4 +1,4 @@
-package dev.peanuts;
+package dev.peanuts.companion;
 
 /** CompanionRatio on the JVM (no argument; prints "ok" or throws) */
 public final class CompanionRatioJvmTest {

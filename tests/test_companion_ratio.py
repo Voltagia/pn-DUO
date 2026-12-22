@@ -27,25 +27,25 @@ class Rules(unittest.TestCase):
     @unittest.skipUnless(shutil.which('javac') and shutil.which('java'), 'no JDK')
     def test_jvm(self):
         with tempfile.TemporaryDirectory() as t:
-            subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-d', t, str(PEANUTS / 'CompanionRatio.java'),
-                            str(JVMTEST / 'CompanionRatioJvmTest.java')], check=True)
-            r = subprocess.run(['java', '-cp', t, 'dev.peanuts.CompanionRatioJvmTest'], capture_output=True, text=True)
+            subprocess.run(['javac', '-encoding', 'UTF-8', '-Xlint:all', '-Werror', '-d', t, str(PEANUTS / 'companion' / 'CompanionRatio.java'),
+                            str(JVMTEST / 'companion' / 'CompanionRatioJvmTest.java')], check=True)
+            r = subprocess.run(['java', '-cp', t, 'dev.peanuts.companion.CompanionRatioJvmTest'], capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(r.stdout.strip(), 'ok')
 
     def test_plain_java(self):
-        self.assertNotRegex(read('app/src/main/java/dev/peanuts/CompanionRatio.java'), r'import android\.', 'the rules stay testable on the JVM')
+        self.assertNotRegex(read('app/src/main/java/dev/peanuts/companion/CompanionRatio.java'), r'import android\.', 'the rules stay testable on the JVM')
 
     def test_default_is_one_line(self):
         # A build that wants another default changes this one line and nothing else
-        src = read('app/src/main/java/dev/peanuts/CompanionRatio.java')
+        src = read('app/src/main/java/dev/peanuts/companion/CompanionRatio.java')
         self.assertEqual(len(re.findall(r'^    public static final int DEFAULT = (?:FIT|STRETCH);$', src, re.M)), 1)
 
     def test_numbers_match_the_runtime(self):
         h = read('engine/peanuts/rt/shim/video_core/dsmod/aux_routing.h')
         self.assertRegex(h, r'Fit = 0,')
         self.assertRegex(h, r'Stretch = 1,')
-        self.assertIn('public static final int FIT = 0, STRETCH = 1, REARRANGE = 2;', read('app/src/main/java/dev/peanuts/CompanionRatio.java'))
+        self.assertIn('public static final int FIT = 0, STRETCH = 1, REARRANGE = 2;', read('app/src/main/java/dev/peanuts/companion/CompanionRatio.java'))
 
 
 class Native(unittest.TestCase):
@@ -77,15 +77,15 @@ class Native(unittest.TestCase):
 
 class Page(unittest.TestCase):
     def test_second_screen_only(self):
-        pres = read('app/src/main/java/dev/peanuts/CompanionPresentation.java')
+        pres = read('app/src/main/java/dev/peanuts/companion/CompanionPresentation.java')
         self.assertIn('page.secondScreen(Screens.ownScreen(outer, display));', pres)
         for other in ('CompanionDialog.java', 'CompanionScreen.java', 'CompanionBeside.java'):
-            self.assertNotIn('secondScreen(', read('app/src/main/java/dev/peanuts/' + other), other)
-        page = read('app/src/main/java/dev/peanuts/CompanionPage.java')
+            self.assertNotIn('secondScreen(', read('app/src/main/java/dev/peanuts/companion/' + other), other)
+        page = read('app/src/main/java/dev/peanuts/companion/CompanionPage.java')
         self.assertIn('if (!secondScreen) return CompanionRatio.FIT;', page)
 
     def test_picture_and_touches_agree(self):
-        page = read('app/src/main/java/dev/peanuts/CompanionPage.java')
+        page = read('app/src/main/java/dev/peanuts/companion/CompanionPage.java')
         self.assertIn('ImageView.ScaleType.FIT_XY : ImageView.ScaleType.FIT_CENTER', page)
         tell = body(page, 'private void tellPanel() {')
         self.assertLess(tell.index('Bridge.panel('), tell.index('Bridge.companionRatio(ratio)'))
@@ -96,16 +96,16 @@ class Page(unittest.TestCase):
 
     def test_beside_page_keeps_its_fit(self):
         # PageSurface (the page beside the game) fits the bitmap itself and is never stretched
-        page = read('app/src/main/java/dev/peanuts/CompanionPage.java')
+        page = read('app/src/main/java/dev/peanuts/companion/CompanionPage.java')
         self.assertIn('float s = Math.min(w / (float) bw, h / (float) bh);', body(page, '        void paint() {'))
 
     def test_crt_follows_the_picture(self):
-        crt = body(read('app/src/main/java/dev/peanuts/CompanionCrt.java'), 'private static RectF picture(ImageView page) {')
+        crt = body(read('app/src/main/java/dev/peanuts/companion/CompanionCrt.java'), 'private static RectF picture(ImageView page) {')
         self.assertIn('ImageView.ScaleType.FIT_XY', crt)
         self.assertIn('CompanionRatio.picture(CompanionRatio.STRETCH', crt)
 
     def test_launch_environment(self):
-        env = body(read('app/src/main/java/dev/peanuts/Companion.java'), 'public static void env(')
+        env = body(read('app/src/main/java/dev/peanuts/companion/Companion.java'), 'public static void env(')
         self.assertIn('env.add("PN_COMPANION_RATIO=" + CompanionRatio.value(ratio))', env)
         self.assertIn('hasSecondDisplay(c)', env)
 
@@ -141,7 +141,7 @@ class Rearrange(unittest.TestCase):
 
     def test_drawn_as_fit(self):
         # The rearranged page has the screen's shape: the launcher draws it FIT_CENTER and the runtime maps touches as Fit
-        page = read('app/src/main/java/dev/peanuts/CompanionPage.java')
+        page = read('app/src/main/java/dev/peanuts/companion/CompanionPage.java')
         self.assertIn('return ratio == CompanionRatio.STRETCH ? ImageView.ScaleType.FIT_XY : ImageView.ScaleType.FIT_CENTER;', page)
         self.assertIn('const auto value = ratio == 1 ? CompanionRatio::Stretch : CompanionRatio::Fit;', read('engine/peanuts/rt/peanuts_rt.cpp'))
 

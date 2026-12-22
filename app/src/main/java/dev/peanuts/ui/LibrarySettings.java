@@ -171,13 +171,13 @@ public final class LibrarySettings {
             besideRow.view.setOnClickListener(v -> besideRow.toggle.toggle());
             card.addView(besideRow.view);
         }
-        // Companion ratio (dev.peanuts.CompanionRatio): how a companion page of another shape than the second screen is drawn there. Only where there is a second
+        // Companion ratio (dev.peanuts.companion.CompanionRatio): how a companion page of another shape than the second screen is drawn there. Only where there is a second
         // screen of the device's own, the one place it applies; a game's Companion section can choose for that game
         ratioRow = null;
-        if (dev.peanuts.Companion.hasSecondDisplay(a)) {
+        if (dev.peanuts.companion.Companion.hasSecondDisplay(a)) {
             ratioRow = new PUi.Setting(a, "📐", "Companion ratio", v -> {
-                int now = dev.peanuts.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.CompanionRatio.GLOBAL);
-                String[] choices = dev.peanuts.CompanionRatio.labels();
+                int now = dev.peanuts.companion.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.companion.CompanionRatio.GLOBAL);
+                String[] choices = dev.peanuts.companion.CompanionRatio.labels();
                 new dev.peanuts.ui.Sheet(a).setTitle("Companion ratio").setSingleChoiceItems(choices, now, (d, w) -> {
                     Feel.picked(d);
                     PeanutsPrefs.companionRatio(a, w);
@@ -343,7 +343,7 @@ public final class LibrarySettings {
                     : PeanutsPrefs.tvCompanion(a) ? "On: while you play on this device, a connected TV or monitor shows the companion."
                     : "Off: the companion stays on this device.");
         }
-        if (ratioRow != null) ratioRow.value(dev.peanuts.CompanionRatio.describe(dev.peanuts.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.CompanionRatio.GLOBAL))
+        if (ratioRow != null) ratioRow.value(dev.peanuts.companion.CompanionRatio.describe(dev.peanuts.companion.CompanionRatio.resolve(PeanutsPrefs.companionRatio(a), dev.peanuts.companion.CompanionRatio.GLOBAL))
                 + " A game's Companion section can choose for that game.");
         if (gamesRow != null) {
             boolean on = PeanutsPrefs.bottomScreen(a);

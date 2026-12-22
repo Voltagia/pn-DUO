@@ -1,4 +1,4 @@
-package dev.peanuts;
+package dev.peanuts.companion;
 
 /**
  * Companion ratio (Settings › Screens › Companion ratio, and a game's own choice in its Companion section): how a companion page whose shape differs from

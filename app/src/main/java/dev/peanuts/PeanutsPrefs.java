@@ -233,7 +233,7 @@ public final class PeanutsPrefs {
     /** Settings › Screens › Companion ratio: how a companion page whose shape differs from the second screen's is drawn there (CompanionRatio's stored value;
      *  "" until a player chooses). Read through MODE_MULTI_PROCESS, as CompanionSection's game choices are: the game's process reads it while the launcher's writes it */
     public static String companionRatio(Context c) { return c.getSharedPreferences("peanuts", Context.MODE_MULTI_PROCESS).getString("companion_ratio", CompanionRatio.GLOBAL); }
-    public static void companionRatio(Context c, int ratio) { of(c).edit().putString("companion_ratio", CompanionRatio.value(ratio)).apply(); }
+    public static void companionRatio(Context c, int ratio) { of(c).edit().putString("companion_ratio", dev.peanuts.companion.CompanionRatio.value(ratio)).apply(); }
 
     /** Settings > Library > Bottom screen, on by default */
     public static boolean bottomScreen(Context c) { return of(c).getBoolean("bottom_screen", true); }
