@@ -313,6 +313,7 @@ DM_USER	developer	Game			text			both
 DM_USERS	developer	Game			text			both						
 DM_USER_IMAGES	developer	Game			text			both						
 DM_VK_ADPF	developer	Graphics			text			both						
+DM_VK_ADPF_EFF	advanced	Performance	ADPF power efficiency	the phone runs hot while the game holds its frame rate; Android may run it on slower clocks	toggle	Off=0;On=1	Off	both	A game near its frame budget may drop frames. Not measured on the Duo.					
 DM_VK_ADPF_GPU	developer	Graphics			text			both						
 DM_VK_ADPF_PIPELINE	developer	Graphics			text			both						
 DM_VK_ADPF_SPAN	developer	Diagnostics			text			both						
@@ -368,6 +369,7 @@ DM_VK_EAGER_TEX	developer	Diagnostics			text			both
 DM_VK_ENC	developer	Graphics			text			both						
 DM_VK_ENC_BATCH	developer	Graphics			text			both						
 DM_VK_ENC_SPIN	developer	Performance			text			both						
+DM_VK_ENC_SPIN_CONS	advanced	Performance	Encoder sleeps at once	the phone runs hot; the command encoder thread stops spinning when it runs out of work (untested on the Duo)	choice	As the replay=200;At once=0	As the replay (200 us)	both	Not measured on the Duo.					
 DM_VK_ENC_TAIL	developer	Graphics			text			both						
 DM_VK_EVENT_GATE	developer	Graphics			text			both						
 DM_VK_EVENT_LOG	developer	Diagnostics			text			both						

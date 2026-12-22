@@ -33,9 +33,18 @@ static struct {
     // API 36: a session made from a creation config, marked as part of the graphics pipeline (the frame's work, CPU and GPU, rather than any thread's); the feature query
     void *(*cfg_create)(void); void (*cfg_release)(void *); void (*cfg_tids)(void *, const int32_t *, size_t); void (*cfg_target)(void *, int64_t); void (*cfg_pipeline)(void *, _Bool);
     int (*create_cfg)(APerformanceHintManager *, void *, APerformanceHintSession **); _Bool (*feature)(int);
+    int (*prefer_eff)(APerformanceHintSession *, _Bool); void (*cfg_prefer_eff)(void *, _Bool);   // DUO: API 35 / 36, prefer power efficiency (DM_VK_ADPF_EFF)
 } H;
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-static APerformanceHintSession *g_s; static int g_state;   // 0 not tried, 1 usable, -1 not available / off
+static APerformanceHintSession *g_s; static int g_state, g_eff;   // g_eff: power efficiency asked of g_s (DUO)
+// DUO (from Kenny-PR/Emu-Native's Cold phone mode): DM_VK_ADPF_EFF=1 (live, default 0) asks the session to prefer power efficiency over the target, so the platform may hold
+// the frame's threads on slower clocks and cores; frames that miss it are not boosted as hard. 0 leaves the session as it was before (a session already asked keeps it)
+static int want_eff(void) { return VKA_ENV("DM_VK_ADPF_EFF", 0) != 0; }
+static void apply_eff(void) {   // g_mu held
+    if (!g_s || g_eff || !want_eff()) return;
+    if (H.prefer_eff && !H.prefer_eff(g_s, 1)) { g_eff = 1; VLOG("ADPF: power efficiency preferred (DM_VK_ADPF_EFF=1)"); }
+    else { static int n; if (!n++) VLOG("ADPF: power efficiency not available on this Android (DM_VK_ADPF_EFF=1)"); }
+}   // 0 not tried, 1 usable, -1 not available / off
 enum { MAXT = 16 };
 static int32_t g_tid[MAXT]; static int g_nt, g_dirty;
 static int64_t g_target = 16666667;
@@ -54,6 +63,7 @@ static void avail_init(void) {
     H.cfg_create = dlsym(h, "ASessionCreationConfig_create"); H.cfg_release = dlsym(h, "ASessionCreationConfig_release"); H.cfg_tids = dlsym(h, "ASessionCreationConfig_setTids");
     H.cfg_target = dlsym(h, "ASessionCreationConfig_setTargetWorkDurationNanos"); H.cfg_pipeline = dlsym(h, "ASessionCreationConfig_setGraphicsPipeline");
     H.create_cfg = dlsym(h, "APerformanceHint_createSessionUsingConfig"); H.feature = dlsym(h, "APerformanceHint_isFeatureSupported");
+    H.prefer_eff = dlsym(h, "APerformanceHint_setPreferPowerEfficiency"); H.cfg_prefer_eff = dlsym(h, "ASessionCreationConfig_setPreferPowerEfficiency");   // DUO
     if (H.feature) {   // APerformanceHintFeature in the NDK's order: sessions, power efficiency, surface binding, graphics pipeline, auto CPU, auto GPU
         static const char *const nm[] = {"sessions", "power efficiency", "surface binding", "graphics pipeline", "auto CPU", "auto GPU"};
         char b[160]; size_t o = 0; for (int i = 0; i < 6 && o < sizeof b; i++) o += (size_t)snprintf(b + o, sizeof b - o, "%s%s %d", i ? "," : "", nm[i], (int)H.feature(i));
@@ -64,16 +74,16 @@ static void avail_init(void) {
 // Looked up once: a thread that came while another was still looking returned with nothing and never joined the session; pthread_once also publishes H to every caller
 static int avail(void) { static pthread_once_t once = PTHREAD_ONCE_INIT; pthread_once(&once, avail_init); return g_state > 0; }
 static void session_update(void) {   // g_mu held
-    if (!g_dirty || !g_nt) return;
+    if (!g_dirty || !g_nt) { apply_eff(); return; }
     g_dirty = 0;
-    if (g_s && H.threads && !H.threads(g_s, g_tid, (size_t)g_nt)) return;
+    if (g_s && H.threads && !H.threads(g_s, g_tid, (size_t)g_nt)) { apply_eff(); return; }
     if (g_s && H.close) H.close(g_s);
-    g_s = NULL; int pipe = 0;
+    g_s = NULL; g_eff = 0; int pipe = 0;
     // DM_VK_ADPF_PIPELINE=0 (restart with the session; default 1): a plain session. With 1 (API 36) the session is made as part of the graphics pipeline, whose reported
     // GPU time is the platform's input for the GPU's clock as well; a session the platform refuses as one (it limits graphics pipeline threads) is made plainly
     if (H.cfg_create && H.cfg_tids && H.cfg_target && H.cfg_pipeline && H.create_cfg && VKA_ENV("DM_VK_ADPF_PIPELINE", 1)) {
         void *c = H.cfg_create();
-        if (c) { H.cfg_tids(c, g_tid, (size_t)g_nt); H.cfg_target(c, g_target); H.cfg_pipeline(c, 1);
+        if (c) { H.cfg_tids(c, g_tid, (size_t)g_nt); H.cfg_target(c, g_target); H.cfg_pipeline(c, 1); if (H.cfg_prefer_eff && want_eff()) H.cfg_prefer_eff(c, 1);
                  // plain ADPF fallback is expected when the platform refuses the graphics-pipeline flag; real session creation failure still logs VRED below
                  int r = H.create_cfg(H.get(), c, &g_s); if (r || !g_s) { static int n; if (n++ < 2) VLOG("ADPF graphics pipeline session of %d threads not made (%d): a plain one", g_nt, r); g_s = NULL; } else pipe = 1;
                  if (H.cfg_release) H.cfg_release(c); }
@@ -81,6 +91,7 @@ static void session_update(void) {   // g_mu held
     if (!g_s) g_s = H.create(H.get(), g_tid, (size_t)g_nt, g_target);
     if (!g_s) { static int n; if (n++ < 2) VRED("ADPF session of %d threads not made", g_nt); }
     else VLOG("ADPF session%s: %d threads, target %.2f ms", pipe ? " (graphics pipeline)" : "", g_nt, g_target / 1e6);
+    apply_eff();   // DUO
 }
 // The calling thread takes part in frames: into the session (once)
 void vka_perf_thread(int nice) {
