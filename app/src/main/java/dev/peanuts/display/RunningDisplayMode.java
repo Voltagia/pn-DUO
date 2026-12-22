@@ -40,7 +40,7 @@ public final class RunningDisplayMode {
                     selected = even(RunningDisplayPolicy.contentRate(status), frameGenerationEnabled, current, activity.getWindow().getAttributes().preferredDisplayModeId, modes);
             }
             if (selected == 0 && frameGenerationEnabled == 0) selected = tv(activity, display, modes);
-            if (!dev.peanuts.Screens.onTv(activity)) selected = notSlower(activity, current, selected, frameGenerationEnabled, modes);   // PEANUTS DUO
+            if (!dev.peanuts.screens.Screens.onTv(activity)) selected = notSlower(activity, current, selected, frameGenerationEnabled, modes);   // PEANUTS DUO
         }
         apply(activity, selected);
     }
