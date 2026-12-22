@@ -46,6 +46,28 @@ static void order(void) {
     CHECK(!strcmp(order_of(NULL, 0, 0), ""), "%s", order_of(NULL, 0, 0));
 }
 
+// DUO: EmuFlow (the fork's own shaders) is tried only when asked for by name, and never stands in for another
+static const char *order_all(const char *env) {
+    static char s[64];
+    int built[VKA_FG_NBACKENDS] = {[VKA_FG_LSFG] = 1, [VKA_FG_ZEROFG] = 1, [VKA_FG_EMUFLOW] = 1}, order[VKA_FG_NBACKENDS];
+    int n = vka_fg_backend_order(vka_fg_backend_ask(env), built, order);
+    s[0] = 0;
+    for (int i = 0; i < n; i++) { if (i) strcat(s, ","); strcat(s, vka_fg_backend_name(order[i])); }
+    return s;
+}
+static void emuflow(void) {
+    CHECK(vka_fg_backend_ask("emuflow") == VKA_FG_ASK_EMUFLOW, "emuflow");
+    CHECK(vka_fg_backend_ask("EmuFlow") == VKA_FG_ASK_UNKNOWN, "names are lower case");
+    CHECK(!strcmp(order_all("emuflow"), "emuflow"), "%s", order_all("emuflow"));
+    CHECK(!strcmp(order_all(NULL), "lsfg,zerofg"), "auto never picks EmuFlow: %s", order_all(NULL));
+    CHECK(!strcmp(order_all("zerofg"), "zerofg"), "%s", order_all("zerofg"));
+    CHECK(!strcmp(order_of("emuflow", 1, 1), ""), "emuflow asked for in a build without it: nothing");
+    CHECK(!strcmp(vka_fg_ask_name(VKA_FG_ASK_EMUFLOW), "emuflow"), "its name");
+    CHECK(vka_fg_backend_switch(VKA_FG_ASK_EMUFLOW, VKA_FG_ASK_ZEROFG), "ZeroFG to EmuFlow");
+    CHECK(vka_fg_backend_switch(VKA_FG_ASK_LSFG, VKA_FG_ASK_EMUFLOW), "EmuFlow to LSFG");
+    CHECK(!vka_fg_backend_switch(VKA_FG_ASK_EMUFLOW, VKA_FG_ASK_EMUFLOW), "the same: no rebuild");
+}
+
 // A generator picked in the in-game panel while the game runs: the running one is dropped and the choice made again, only when it differs
 static void live_switch(void) {
     CHECK(!vka_fg_backend_switch(-1, VKA_FG_ASK_LSFG), "nothing set live: keep the start's");
@@ -101,6 +123,7 @@ int main(void) {
     ask();
     order();
     live_switch();
+    emuflow();
     zerofg();
     if (fails) { printf("t_android_fgbackend: %d failed\n", fails); return 1; }
     printf("t_android_fgbackend: ok\n");

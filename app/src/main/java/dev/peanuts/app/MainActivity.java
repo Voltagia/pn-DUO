@@ -1776,9 +1776,10 @@ public final class MainActivity extends Activity {
         dev.peanuts.ui.Sheet.Body box = new dev.peanuts.ui.Sheet.Body(this);
         File dll = Lsfg.find(this);
         String status = Lsfg.choice(this) == FrameGenChoice.ZEROFG ? "ZeroFG is built in and needs no file."
+                : Lsfg.choice(this) == FrameGenChoice.EMUFLOW ? "EmuFlow is built in and needs no file."   // DUO
                 : Lsfg.note + (dll != null ? "" : ". Put it in Documents/Emulation/bios or Switch2, or pick it.");
         Lsfg.optionRows(this, box, status);
-        box.group(Ui.small(this, "LSFG is ported from Eden (GPL-3.0-or-later) and uses your own Lossless.dll, which is never part of the app. ZeroFG by hy300leosquizz and the ZeroFG contributors (Apache-2.0)."));
+        box.group(Ui.small(this, "LSFG is ported from Eden (GPL-3.0-or-later) and uses your own Lossless.dll, which is never part of the app. ZeroFG by hy300leosquizz and the ZeroFG contributors (Apache-2.0). EmuFlow from Emu-Native by Kenny-PR (GPL-3.0-or-later)."));
         Ui.sheet(this, "Frame generation options", box).setPositiveButton("Done", null).setOnDismissListener(d -> refreshSettings())
                 .setNeutralButton("Pick Lossless.dll", (d, w) -> pickLosslessDll()).show();
     }

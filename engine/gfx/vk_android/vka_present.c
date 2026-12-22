@@ -834,7 +834,7 @@ static void window_take(void) {   // g_pmu held
 }
 
 // ---------- The present queue ----------
-typedef struct { tex_t t; double period; int crop[4], has_crop; uint64_t ticket, fence; vka_img *src; double hold; vka_img *pin; } pq_item;   // pin: vka_present_fill;   // src, hold: a generated frame (vka_framegen.c)
+typedef struct { tex_t t; double period; int crop[4], has_crop; uint64_t ticket, fence; vka_img *src; double hold; vka_img *pin; int fg; } pq_item;   // fg: hold is frame generation's (fg_grid)   // pin: vka_present_fill;   // src, hold: a generated frame (vka_framegen.c)
 static pq_item g_pq[PQ];
 static uint64_t g_pq_in, g_pq_read, g_pq_done, g_pq_fill;   // tickets: reserved, taken by the present thread, shown; filled (a ticket is reserved by the game's present, filled when the replay reaches it: vka_worker.c)
 
@@ -925,6 +925,51 @@ static VkFormat present_fmt(const pq_item *it, const vka_img *im) {
                                       (unsigned long long)it->t.serial, it->t.d.format, wf.vk, im->f.vk);
     return w;
 }
+// DUO: DM_FG_STEPS=<n> (live, default 10; 0 = off; vka_framegen.c times EmuFlow's steps under it): the GPU time of putting one picture on the screen (the upscaler, the
+// rotated copy or the blit, with the bars), the game's frames and the generated ones, on one present in n (made odd, so that x2's every other present does not always
+// give the same kind); "[vk] present GPU" every 5 s. The launcher's overlay is not in it
+static struct { VkQueryPool qp; int ok, on[NFRAME], gen[NFRAME], open; double ns, sum[2], max, t0; unsigned n[2], seen; const char *how; int w[4];
+                PFN_vkCmdResetQueryPool reset; PFN_vkCmdWriteTimestamp write; PFN_vkGetQueryPoolResults get; } PT = {.ok = -1};
+static int pt_init(void) {
+    if (PT.ok >= 0) return PT.ok;
+    PT.ok = 0;
+    PFN_vkCreateQueryPool create = (PFN_vkCreateQueryPool)vk.vkGetDeviceProcAddr(V.dev, "vkCreateQueryPool");
+    PT.reset = (PFN_vkCmdResetQueryPool)vk.vkGetDeviceProcAddr(V.dev, "vkCmdResetQueryPool");
+    PT.write = (PFN_vkCmdWriteTimestamp)vk.vkGetDeviceProcAddr(V.dev, "vkCmdWriteTimestamp");
+    PT.get = (PFN_vkGetQueryPoolResults)vk.vkGetDeviceProcAddr(V.dev, "vkGetQueryPoolResults");
+    VkQueryPoolCreateInfo ci = {VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO, .queryType = VK_QUERY_TYPE_TIMESTAMP, .queryCount = 2 * NFRAME};
+    if (!create || !PT.reset || !PT.write || !PT.get || V.props.limits.timestampPeriod <= 0 || create(V.dev, &ci, NULL, &PT.qp)) { VLOG("present GPU time: no timestamps"); return 0; }
+    PT.ns = V.props.limits.timestampPeriod; PT.ok = 1;
+    return 1;
+}
+static void pt_read(unsigned k) {   // frame k's fence is done
+    if (k >= NFRAME || !PT.on[k]) return;
+    PT.on[k] = 0;
+    uint64_t t[2];
+    if (PT.get(V.dev, PT.qp, 2 * k, 2, sizeof t, t, sizeof t[0], VK_QUERY_RESULT_64_BIT) || t[1] < t[0]) return;
+    double ms = (double)(t[1] - t[0]) * PT.ns / 1e6, now = (double)now_ns() / 1e9;
+    PT.sum[PT.gen[k]] += ms; PT.n[PT.gen[k]]++; if (ms > PT.max) PT.max = ms;
+    if (PT.t0 <= 0) PT.t0 = now;
+    if (now - PT.t0 < 5.0) return;
+    VLOG("present GPU (%s, %dx%d -> %dx%d): %.2f ms a game frame over %u timed, %.2f ms a generated frame over %u timed, at most %.2f ms", PT.how ? PT.how : "copy", PT.w[0], PT.w[1], PT.w[2], PT.w[3],
+         PT.n[0] ? PT.sum[0] / PT.n[0] : 0.0, PT.n[0], PT.n[1] ? PT.sum[1] / PT.n[1] : 0.0, PT.n[1], PT.max);
+    PT.sum[0] = PT.sum[1] = PT.max = 0; PT.n[0] = PT.n[1] = 0; PT.t0 = now;
+}
+static void pt_begin(VkCommandBuffer cb, unsigned k, int generated) {
+    int every = VKA_ENV("DM_FG_STEPS", 10);
+    PT.open = 0;
+    if (k >= NFRAME || every <= 0 || PT.seen++ % ((unsigned)every | 1u) || !pt_init()) return;
+    PT.reset(cb, PT.qp, 2 * k, 2);
+    PT.write(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, PT.qp, 2 * k);   // after everything submitted before it, so a wait for the frame itself is not in the time
+    PT.gen[k] = generated; PT.open = 1;
+}
+static void pt_end(VkCommandBuffer cb, unsigned k, const char *how, int sw, int sh, int dw, int dh) {
+    if (!PT.open) return;
+    PT.open = 0;
+    PT.write(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, PT.qp, 2 * k + 1);
+    PT.on[k] = 1; PT.how = how; PT.w[0] = sw; PT.w[1] = sh; PT.w[2] = dw; PT.w[3] = dh;
+}
+
 static int present_one(const pq_item *it) {
     if (!g_surf || vka_hung()) return 0;
     { static int rw = -1; int w = rot_wanted(); if (rw >= 0 && w != rw) { VLOG("DM_VK_PRETRANSFORM=%d: new swapchain", w); g_recreate = 1; } rw = w; }
@@ -943,6 +988,7 @@ static int present_one(const pq_item *it) {
     VkResult rb_fw = VK_SUCCESS;   // the wait's result is kept for the texture readback below (it was a variable of the loop)
     for (; g_fr[k].submitted && !vka_hung() && (rb_fw = vk.vkWaitForFences(V.dev, 1, &g_fr[k].fence, VK_TRUE, 100000000ull)) == VK_TIMEOUT;) {}
     if (vka_hung()) { VRED_ONCE("GPU hang: nothing more is presented"); vka_tex_drop(im); return 0; }
+    pt_read(k);   // DUO: DM_FG_STEPS: frame k's last present, when it was a timed one
     // texture readback for the companion runtime (vka_readback.inc): rb is 0 unless a companion's request is queued or its copy in flight, and then this
     // present hands over the copies that rode on frame k's fence (just waited for: rb_fw says how that ended), records the queued ones below and notes their fence
     int rb = atomic_load_explicit(&vka_rb_on, memory_order_relaxed);
@@ -1008,6 +1054,7 @@ static int present_one(const pq_item *it) {
                && (dw > cw || dh > ch) && (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) && g_sview[idx];
     if (!crt && sgsr_wanted() && im && !sgsr && (dw > cw || dh > ch) && !g_sgsr_failed) { static int told; if (!told++) VLOG("SGSR 1 wanted but not used: picture %dx%d -> %dx%d, usage %#x, linear filter %d, attachment view %d", cw, ch, dw, dh,
                                                                                 (unsigned)im->usage, (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) != 0, g_sview[idx] != VK_NULL_HANDLE); }
+    pt_begin(cb, k, it->src != NULL);   // DUO: DM_FG_STEPS
     if (crt && crt_ready(g_swap_fmt) && crt_copy(cb, k, idx, im, cx, cy, cw, ch, dx, dy, dw, dh)) {
         blit = -1;
     } else if (sgsr && sgsr_ready(g_swap_fmt) && sgsr_copy(cb, k, idx, im, cx, cy, cw, ch, dx, dy, dw, dh)) {
@@ -1035,6 +1082,7 @@ static int present_one(const pq_item *it) {
                           (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) && !VKA_ENV("DM_VK_PRESENT_NEAREST", 0) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
     } else if (im && !blit) VRED_ONCE("window texture serial %llu (format %#x) cannot be blitted to the swapchain: presented black", (unsigned long long)im->serial, im->d.format);
     if (blit >= 0) vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    pt_end(cb, k, crt ? "CRT" : sgsr && !g_sgsr_failed ? "SGSR 1" : fsr ? "FSR" : "copy", cw, ch, dw, dh);   // DUO
     ovl_draw(cb, k, idx);   // the launcher's overlay over the picture (generated frames too)
     if (!it->src) vka_ctl_shot_record(cb, im, g_pfmt, cx, cy, cw, ch);   // the game's own frames only
     if (rb) vka_rb_record(cb);   // texture readback: a companion's queued copies ride in this command buffer (above)
@@ -1110,14 +1158,18 @@ static int present_one(const pq_item *it) {
         // as in vka_fg_frame: a game on the host's 120 Hz tick held to 60 fps declares 8.3 ms, went out untimed and landed 1 and 3 refreshes apart. The lines below
         // remain for frame generation, for periods that are no whole number of refreshes, and until the grid is measured
         uint64_t grid = 0;
-        if (!g_fg_on && it->ticket && g_panel.period && VKA_ENV("DM_VK_PRESENT_GRID", 1)) {
+        // DUO: DM_VK_FG_GRID (live, default 1; from aaron4567891-prog): with frame generation the generated frames and the game frame after them take the same grid,
+        // one hold apart. On the chain of last-desired-plus-hold below, a game frame a little late started the chain again from "now", off the grid, and 4-7 % of game
+        // frames on a 60 Hz panel were on screen for 1 and 3 refreshes instead of 2 (DRAGON QUEST VII Reimagined, 30 fps x2 on an AYN Thor: a visible flicker in motion)
+        int fg_grid = g_fg_on && VKA_ENV("DM_VK_FG_GRID", 1);
+        if ((g_fg_on ? fg_grid && (it->ticket || it->src) : it->ticket != 0) && g_panel.period && VKA_ENV("DM_VK_PRESENT_GRID", 1)) {
             int nxhost_fps_limit_get(void) __attribute__((weak));
             int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0, late = 0; uint64_t per = period;
-            if (lim > 0 && per < 1000000000ull / (uint64_t)lim) per = 1000000000ull / (uint64_t)lim;
+            if (!it->fg && lim > 0 && per < 1000000000ull / (uint64_t)lim) per = 1000000000ull / (uint64_t)lim;   // (frame generation's hold is shorter than the limit's period by design)
             // honor the compositor queue deadline, not merely a future desired-present timestamp.
             uint64_t lead = VKA_ENV("DM_VK_PRESENT_DEADLINE", 1) ? atomic_load_explicit(&g_presentation_deadline, memory_order_relaxed) : 0;
             grid = vkgrid_next_deadline(&g_grid, g_panel.last, g_panel.period, per, now_ns(), lead, &late);
-            if (grid) { want = grid - g_panel.period / 2; g_last_desired = 0; atomic_fetch_add_explicit(&g_grid_timed, 1, memory_order_relaxed); if (late) atomic_fetch_add_explicit(&g_grid_late, 1, memory_order_relaxed); }
+            if (grid) { want = grid - g_panel.period / 2; g_last_desired = 0; if (it->ticket) { atomic_fetch_add_explicit(&g_grid_timed, 1, memory_order_relaxed); if (late) atomic_fetch_add_explicit(&g_grid_late, 1, memory_order_relaxed); } }
         } else g_grid.last = 0;
         if (it->ticket) atomic_fetch_add_explicit(&g_grid_presents, 1, memory_order_relaxed);
         if (grid) { }   // timed above
@@ -1188,11 +1240,11 @@ static void *present_main(void *arg) {
         // and its submission waits for that timeline value as the game frame's does. With fence 0 the copy went to the queue at once, and with host-signalled timelines the
         // driver could hold it back while Android already showed the image (black bands on the AYN Thor, gone with DM_VK_TL_HOST=0). 0: fence 0, as before
         int gen_pw = ng ? VKA_ENV("DM_LSFG_GEN_PREWAIT", 1) : 0;
-        for (int g = 0; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.has_crop = 0; gi.ticket = 0; gi.fence = gen_pw ? it.fence : 0; gi.hold = hold; vka_fps_note(present_one(&gi), 1); }   // gi.fence (DM_LSFG_GEN_PREWAIT)
+        for (int g = 0; g < ng; g++) { pq_item gi = it; gi.src = gen[g]; gi.has_crop = 0; gi.ticket = 0; gi.fence = gen_pw ? it.fence : 0; gi.hold = hold; gi.fg = 1; vka_fps_note(present_one(&gi), 1); }   // gi.fence (DM_LSFG_GEN_PREWAIT)
         // Frame generation on but not generating (warm-up, a steady rate not reached, capped): the game's period, never shorter than the host's frame limit allows, as
         // vka_fg_frame and the grid path clamp it (a game on the host's 120 Hz tick held to 60 fps declares 8.3 ms)
         if (g_fg_on && !ng) { int nxhost_fps_limit_get(void) __attribute__((weak)); int lim = &nxhost_fps_limit_get ? nxhost_fps_limit_get() : 0; if (lim > 0 && game_period < 1.0 / lim) game_period = 1.0 / lim; }
-        it.hold = ng ? hold : game_period;
+        it.hold = ng ? hold : game_period; it.fg = ng > 0;
         int shown = present_one(&it);
         vka_tex_drop(it.pin);   // the game's present's hold (vka_present_fill)
         prev_acq_ns = g_fg_acq_ns; prev_gpu_ns = g_fg_gpu_ns;
@@ -1235,7 +1287,7 @@ void vka_present_fill(uint64_t tk, const tex_t *t, double period_s, const int cr
     // The last submission handed to the queue, not the last fence reserved: a submission another thread is still recording (its fence taken at the top of gpb_sub_commit) would
     // be queued after this copy, which then waits for it forever (a wait-before-signal on one queue). On the Adreno 840 phone that froze the queue while the first level loaded
     // (fence N+2 never reached at N, android-perf c1ff15fa, three runs), and the compositor waiting on the frame restarted the system server
-    it->ticket = tk; it->fence = vka_fence_queued(); it->src = NULL; it->hold = 0; it->pin = pin;   // it->pin
+    it->ticket = tk; it->fence = vka_fence_queued(); it->src = NULL; it->hold = 0; it->pin = pin; it->fg = 0;   // it->pin
     uint64_t res = vka_fence_last();
     if (res > it->fence && !vka_worker_on()) { static _Atomic uint64_t n; uint64_t k = atomic_fetch_add(&n, 1) + 1;
         if (k <= 3 || !(k & (k - 1))) VLOG("present ticket %llu came while fence %llu was still being recorded (%llu queued): the present waits for %llu (%llu such presents)",

@@ -35,6 +35,7 @@ final class AboutData {
     static final String[][] THIRD_PARTY = {
             {"Frame generation", "From Eden and lsfg-vk", "GPL-3.0-or-later", REPO + "/blob/main/app/NOTICE.md"},
             {"ZeroFG", "Frame generation without Lossless.dll", "Apache-2.0", REPO + "/blob/main/third_party/README.md"},
+            {"EmuFlow", "Frame generation from Emu-Native, by Kenny-PR", "GPL-3.0-or-later", "https://github.com/Kenny-PR/Emu-Native"},   // DUO
             {"pnk crates", "Reads and checks .pnk build kits", "GPL-3.0-only", "https://github.com/davdxpx/pnk-crates"},
             {"Build Kits", "peanuts-kits signed kit feed", "GPL-3.0-only", "https://github.com/davdxpx/peanuts-kits"},
             {"FidelityFX FSR 1", "The FSR upscaler", "MIT", REPO + "/blob/main/third_party/README.md"},

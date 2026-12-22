@@ -12,13 +12,14 @@ import android.widget.TextView;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
 
 /**
- * Frame generation: the choice of generator (Off, ZeroFG built in, or LSFG with the user's own Lossless.dll: FrameGenChoice), the DLL and the settings. The DLL is never
+ * Frame generation: the choice of generator (Off, ZeroFG built in, LSFG with the user's own Lossless.dll, or DUO: EmuFlow built in: FrameGenChoice), the DLL and the settings. The DLL is never
  * part of the APK: the launcher looks for it in a few known places on the phone's storage (it has All files access), takes the first it finds, and keeps a copy in the
  * app's private files; the user can also pick it by hand. The host reads the copy (DM_LSFG_DLL), the choice (DM_LSFG, DM_FG_BACKEND) and the settings (DM_LSFG_*), and
  * takes changes made while the game runs through Native.frameGenBackendSet and Native.frameGenSet.
@@ -72,6 +73,17 @@ final class Lsfg {
         if (v == FrameGenChoice.OFF) return "Off";
         if (v == FrameGenChoice.LSFG && find(c) == null) return "LSFG \u00B7 needs your Lossless.dll";
         return FrameGenChoice.name(v) + " \u00B7 " + (target(c) > 0 ? target(c) + " fps" : multiplier(c) + "x");
+    }
+    /** DUO: EmuFlow's Less ghosting, the newer anti-ghosting mix (DM_FG_GHOST, fg_generate.comp, from Emu-Native by Kenny-PR), for every game. Off by default: it reads
+     *  the pictures more often, and its cost on the Duo is not measured yet. A change reaches the running game through its DM_CTL file at once (as CrtFilter's) */
+    static boolean lessGhosting(Context c) { return prefs(c).getBoolean("fg_ghost", false); }
+    private static void lessGhosting(Context c, boolean v) {
+        prefs(c).edit().putBoolean("fg_ghost", v).commit();
+        File ext = c.getExternalFilesDir(null);   // GameActivity's DM_CTL: <app files>/ctl.txt (only the running game reads it)
+        if (ext == null) return;
+        try (FileWriter w = new FileWriter(new File(ext, "ctl.txt"), true)) {
+            w.write("env DM_FG_GHOST=" + (v ? 1 : 0) + "\n");
+        } catch (IOException e) { android.util.Log.w("Lsfg", "Less ghosting applies at the next start: " + e.getMessage()); }
     }
     static int multiplier(Context c) { return prefs(c).getInt("lsfg_mult", 2); }
     static int target(Context c) { return prefs(c).getInt("lsfg_target", 0); }
@@ -143,6 +155,7 @@ final class Lsfg {
         env.add("DM_LSFG_MULT=" + multiplier(c));
         env.add("DM_LSFG_TARGET=" + target(c));
         env.add("DM_LSFG_FLOW=" + flow(c));
+        env.add("DM_FG_GHOST=" + (lessGhosting(c) ? 1 : 0));   // DUO: EmuFlow's own
     }
 
     private static RadioGroup radios(Context c, int[] values, int current, String[] labels, java.util.function.IntConsumer pick) {
@@ -173,14 +186,23 @@ final class Lsfg {
         box.addView(head);
         if (!BuildConfig.NX_LSFG) { TextView t = new TextView(c); t.setText(dev.peanuts.smooth.DevView.panel(c, "Not in this build (built with -PnxLsfg=false)."));   /* Developer view off: player words */ box.addView(t); return null; }
         // The options only where they apply: everything below the choice only with a generator chosen; the frames per game frame only with a fixed rate (with a
-        // target the multiplier follows the target); motion estimation and the shader set only for LSFG (ZeroFG has neither)
-        LinearLayout opts = new LinearLayout(c), fixed = new LinearLayout(c), lsfgOnly = new LinearLayout(c);
-        opts.setOrientation(LinearLayout.VERTICAL); fixed.setOrientation(LinearLayout.VERTICAL); lsfgOnly.setOrientation(LinearLayout.VERTICAL);
+        // target the multiplier follows the target); motion estimation and the shader set only for LSFG (ZeroFG has neither); DUO: Less ghosting only for EmuFlow.
+        // In Settings' sheet (no list) each generator's own options show under its name, since the list is Settings' row
+        LinearLayout opts = new LinearLayout(c), fixed = new LinearLayout(c), lsfgOnly = new LinearLayout(c), emuflowOnly = new LinearLayout(c);
+        opts.setOrientation(LinearLayout.VERTICAL); fixed.setOrientation(LinearLayout.VERTICAL); lsfgOnly.setOrientation(LinearLayout.VERTICAL); emuflowOnly.setOrientation(LinearLayout.VERTICAL);
+        TextView note = new TextView(c);   // DUO: what the chosen generator trades (owner, 2026-12-10, for LSFG and EmuFlow)
+        note.setTextSize(12);
         Runnable vis = () -> {
             int v = choice(c, titleId);
             opts.setVisibility(!withChoice || v != FrameGenChoice.OFF ? View.VISIBLE : View.GONE);
             fixed.setVisibility(target(c) == 0 ? View.VISIBLE : View.GONE);
-            lsfgOnly.setVisibility(v == FrameGenChoice.LSFG ? View.VISIBLE : View.GONE);
+            lsfgOnly.setVisibility(!withChoice || v == FrameGenChoice.LSFG ? View.VISIBLE : View.GONE);
+            emuflowOnly.setVisibility(!withChoice || v == FrameGenChoice.EMUFLOW ? View.VISIBLE : View.GONE);
+            String n = v == FrameGenChoice.LSFG ? "LSFG: better picture quality, at the cost of performance."
+                     : v == FrameGenChoice.EMUFLOW ? "EmuFlow: worse picture quality, but runs smoother."
+                     : v == FrameGenChoice.ZEROFG ? "ZeroFG: built in, no file needed." : "";
+            note.setText(n);
+            note.setVisibility(withChoice && !n.isEmpty() ? View.VISIBLE : View.GONE);
         };
         if (withChoice) {   // a list as the Upscaler's (GameUpscaler.rows), applied at once
             int[] o = FrameGenChoice.offered(BuildConfig.NX_ZEROFG);
@@ -190,6 +212,7 @@ final class Lsfg {
             box.addView(g);
             if (titleId != null) { TextView own = new TextView(c); own.setText("The generator is kept for this game. The other choices count for every game."); own.setTextSize(12); box.addView(own); }
         }
+        box.addView(note);
         TextView st = new TextView(c);
         st.setText(status);
         st.setTextSize(12);
@@ -199,6 +222,7 @@ final class Lsfg {
         TextView l1 = new TextView(c); l1.setText("Frames per game frame"); fixed.addView(l1);
         fixed.addView(radios(c, MULTS, multiplier(c), new String[]{"2x", "3x", "4x"}, v -> { prefs(c).edit().putInt("lsfg_mult", v).commit(); apply.run(); }));
         opts.addView(fixed);
+        if (!withChoice) { TextView h = new TextView(c); h.setText("LSFG"); h.setPadding(0, 16, 0, 0); lsfgOnly.addView(h); }   // DUO: Settings' sheet names each generator's own
         TextView l3 = new TextView(c); l3.setText("Motion estimation resolution (lower is faster)"); lsfgOnly.addView(l3);
         lsfgOnly.addView(radios(c, FLOWS, flow(c), new String[]{"25%", "50%", "75%", "100%"}, v -> { prefs(c).edit().putInt("lsfg_flow", v).commit(); apply.run(); }));
         TextView mode = new TextView(c);   // Eden ports only the performance shader set (lossless_dll.h PerformanceShader); the quality set would need its own chain
@@ -206,6 +230,15 @@ final class Lsfg {
         mode.setTextSize(12);
         lsfgOnly.addView(mode);
         opts.addView(lsfgOnly);
+        // DUO: EmuFlow's own
+        if (!withChoice) { TextView h = new TextView(c); h.setText("EmuFlow"); h.setPadding(0, 16, 0, 0); emuflowOnly.addView(h); }
+        TextView l4 = new TextView(c); l4.setText("Less ghosting (experimental)"); emuflowOnly.addView(l4);
+        emuflowOnly.addView(radios(c, new int[]{0, 1}, lessGhosting(c) ? 1 : 0, new String[]{"Off", "On"}, v -> lessGhosting(c, v == 1)));
+        TextView ghostNote = new TextView(c);
+        ghostNote.setText("Fewer double edges in fast motion, and the HUD stays sharper. May use more GPU. Counts for every game.");
+        ghostNote.setTextSize(12);
+        emuflowOnly.addView(ghostNote);
+        opts.addView(emuflowOnly);
         box.addView(opts);
         vis.run();
         return st;

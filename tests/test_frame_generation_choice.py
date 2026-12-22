@@ -47,7 +47,9 @@ class Wiring(unittest.TestCase):
         self.assertIn('if (Lsfg.needsDll(a, g.titleId)) a.pickLosslessDll();', page)
         lsfg = read(SRC / 'Lsfg.java')
         self.assertNotIn('CheckBox', lsfg, 'no on / off box: a list')
-        self.assertIn('lsfgOnly.setVisibility(v == FrameGenChoice.LSFG ? View.VISIBLE : View.GONE);', lsfg, 'motion estimation for LSFG only')
+        # DUO: in game, motion estimation for LSFG only and Less ghosting for EmuFlow only; Settings' sheet (no list) shows each generator's own under its name
+        self.assertIn('lsfgOnly.setVisibility(!withChoice || v == FrameGenChoice.LSFG ? View.VISIBLE : View.GONE);', lsfg, 'motion estimation for LSFG only')
+        self.assertIn('emuflowOnly.setVisibility(!withChoice || v == FrameGenChoice.EMUFLOW ? View.VISIBLE : View.GONE);', lsfg, 'Less ghosting for EmuFlow only')
 
     def test_in_game_switches_live(self):
         lsfg = read(SRC / 'Lsfg.java')

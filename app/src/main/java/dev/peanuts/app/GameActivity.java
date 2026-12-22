@@ -1790,7 +1790,7 @@ public final class GameActivity extends Activity implements SurfaceHolder.Callba
             @Override public boolean heldForHeat() { return GameActivity.heldForHeat(); }
             @Override public String frameGen() {   // the stats page's frame generation pill and pop-up, the in-game panel's settings (Lsfg)
                 if (!BuildConfig.NX_LSFG) return null;
-                if (!BuildConfig.NX_ZEROFG && !Lsfg.privateCopy(act).isFile()) return null;   // a build with LSFG alone and no Lossless.dll: nothing can run
+                // (DUO: EmuFlow is in every build with frame generation, so a build with LSFG alone and no Lossless.dll still has a generator to show)
                 boolean on = Lsfg.on(act, titleId());
                 return FrameGenChoice.pill(on, on ? Native.frameGenBackend() : null, Lsfg.target(act), Lsfg.multiplier(act));   // "ZeroFG 2\u00D7": the generator the host runs
             }

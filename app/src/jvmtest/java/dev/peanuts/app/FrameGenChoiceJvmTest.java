@@ -23,10 +23,13 @@ public final class FrameGenChoiceJvmTest {
 
     public static void main(String[] a) {
         // ---- the lists: ZeroFG only in a build that has it ----
-        eq("[0, 1, 2]", Arrays.toString(FrameGenChoice.offered(true)));
-        eq("[0, 2]", Arrays.toString(FrameGenChoice.offered(false)));
-        eq("[Off, ZeroFG (built in), LSFG (needs your Lossless.dll)]", Arrays.toString(FrameGenChoice.labels(true)));
-        eq("[Off, LSFG (needs your Lossless.dll)]", Arrays.toString(FrameGenChoice.labels(false)));
+        eq("[0, 1, 2, 3]", Arrays.toString(FrameGenChoice.offered(true)));   // DUO: EmuFlow last, in every build
+        eq("[0, 2, 3]", Arrays.toString(FrameGenChoice.offered(false)));
+        eq("[Off, ZeroFG (built in), LSFG (needs your Lossless.dll), EmuFlow (built in)]", Arrays.toString(FrameGenChoice.labels(true)));
+        eq("[Off, LSFG (needs your Lossless.dll), EmuFlow (built in)]", Arrays.toString(FrameGenChoice.labels(false)));
+        eq(3, FrameGenChoice.index(FrameGenChoice.EMUFLOW, true));
+        eq(2, FrameGenChoice.index(FrameGenChoice.EMUFLOW, false));
+        eq(FrameGenChoice.EMUFLOW, FrameGenChoice.valid(FrameGenChoice.EMUFLOW, false));
         eq(2, FrameGenChoice.index(FrameGenChoice.LSFG, true));
         eq(1, FrameGenChoice.index(FrameGenChoice.LSFG, false));
         eq(0, FrameGenChoice.index(FrameGenChoice.ZEROFG, false));
@@ -40,6 +43,9 @@ public final class FrameGenChoiceJvmTest {
         eq("[DM_LSFG=0]", FrameGenChoice.env(FrameGenChoice.OFF));
         eq("[DM_LSFG=1, DM_FG_BACKEND=zerofg]", FrameGenChoice.env(FrameGenChoice.ZEROFG));
         eq("[DM_LSFG=1, DM_FG_BACKEND=lsfg]", FrameGenChoice.env(FrameGenChoice.LSFG));
+        eq("[DM_LSFG=1, DM_FG_BACKEND=emuflow]", FrameGenChoice.env(FrameGenChoice.EMUFLOW));
+        eq("EmuFlow", FrameGenChoice.running("emuflow"));
+        eq("EmuFlow 2×", FrameGenChoice.pill(true, "emuflow", 0, 2));
         eq(null, FrameGenChoice.backend(FrameGenChoice.OFF));
         eq("ZeroFG", FrameGenChoice.running("zerofg"));
         eq("LSFG", FrameGenChoice.running("lsfg"));
@@ -63,6 +69,11 @@ public final class FrameGenChoiceJvmTest {
         eq("{}", FrameGenChoice.migrate(prefs("lsfg", false, "fg_choice", 1), true, true));   // a choice already made wins
         eq("{}", FrameGenChoice.migrate(prefs("lsfg_target", 60), true, true));   // nothing to move
         eq("{fg_choice=0}", FrameGenChoice.migrate(prefs("lsfg", false), true, true));   // off stays Off
+        // DUO: the fork's engine switch at EmuFlow (lsfg_engine 1): on becomes EmuFlow, DLL or not; it goes with the older switch
+        Map<String, Object> duo = prefs("lsfg", true, "lsfg@01007EF00011E000", false, "lsfg_engine", 1, "fg_ghost", true);
+        eq("{fg_choice=3, fg_choice@01007EF00011E000=0}", new TreeMap<>(FrameGenChoice.migrate(duo, true, true)));
+        eq("[lsfg, lsfg@01007EF00011E000, lsfg_engine]", new java.util.TreeSet<>(FrameGenChoice.oldKeys(duo)).toString());   // Less ghosting (fg_ghost) stays
+        eq("{fg_choice=2}", new TreeMap<>(FrameGenChoice.migrate(prefs("lsfg", true, "lsfg_engine", 0), true, true)));   // engine at Lossless: as before
         System.out.println("ok " + n);
     }
 }

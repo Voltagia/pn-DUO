@@ -568,7 +568,7 @@ JNIEXPORT jstring JNICALL Java_dev_peanuts_app_Native_frameGenStatus(JNIEnv *env
     return (*env)->NewStringUTF(env, out);
 }
 
-// The frame generator running ("lsfg", "zerofg"; "" none yet, none could run, or a host without the call), and the in-game panel's choice ("lsfg", "zerofg"), taken at the
+// The frame generator running ("lsfg", "zerofg", "emuflow"; "" none yet, none could run, or a host without the call), and the in-game panel's choice ("lsfg", "zerofg"), taken at the
 // next game frame (vka_framegen.c)
 JNIEXPORT jstring JNICALL Java_dev_peanuts_app_Native_frameGenBackend(JNIEnv *env, jclass cls) {
     (void)cls; const char *b = nxhost_framegen_backend ? nxhost_framegen_backend() : NULL;

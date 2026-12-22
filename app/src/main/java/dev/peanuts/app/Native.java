@@ -130,18 +130,12 @@ final class Native {
 
     /** "<state> <reason>": state 0 off, 1 generating, 2 on and not generating, -1 unavailable, -2 not in this host. */
     static native String frameGenStatus();
-    /** The frame generator running: "lsfg", "zerofg", or "" (none yet, none could run, or an older host). */
+    /** The frame generator running: "lsfg", "zerofg", "emuflow" (DUO), or "" (none yet, none could run, or an older host). */
     static native String frameGenBackend();
-    /** The in-game panel's choice of frame generator ("lsfg", "zerofg"): the host drops the running one at the next game frame and starts this one. */
+    /** The in-game panel's choice of frame generator ("lsfg", "zerofg", "emuflow"): the host drops the running one at the next game frame and starts this one. */
     static native void frameGenBackendSet(String name);
     /** requested running FG state, including warm-up: 0 off, 1 enabled, -1 unavailable interface. */
     static native int frameGenEnabled();
-
-    /** Frame generation's engine (nxhost_framegen_engine_set): true the own chain, false LSFG. Takes effect on the next frame. */
-    static native void frameGenEngineSet(boolean own);
-
-    /** The engine in use: 1 own, 0 LSFG, -1 when this host has no frame generation. */
-    static native int frameGenEngine();
 
     /** Where the letterboxed picture sits in the window's free space (nxhost_picture_place), never scaled: 0 = left / top, 0.5 = centred, 1 = right / bottom. */
     static native void picturePlace(float x, float y);
