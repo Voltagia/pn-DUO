@@ -212,6 +212,10 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'   # the Android build's own level (build.gradle), and the runner's default: upstream's JVM tests compile with -Werror, and Java 21 deprecates new URL(String)
+      # the large tables of the games that kits/tables names (scripts/tables.py, upstream's peanuts.yml does the same): the APK's build refuses to start without them,
+      # and the tests that read them skip when they are missing
+      - name: The large tables
+        run: if [ -f scripts/tables.py ]; then python scripts/tables.py get; fi
       - name: Tests
         run: |
           python -m pip install -r .github/requirements/lint.txt
