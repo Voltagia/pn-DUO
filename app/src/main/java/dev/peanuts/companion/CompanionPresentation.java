@@ -5,6 +5,8 @@ import android.content.Context;
 import android.os.Bundle;
 import android.view.Display;
 
+import dev.peanuts.screens.Screens;
+
 /** The companion page (CompanionPage) on the second display, owned by the game's activity */
 final class CompanionPresentation extends Presentation {
     private final CompanionPage page;
