@@ -8,6 +8,10 @@ Only `- ` lines count. Upstream's own changes do not go here: the notes link ups
 
 ## Next
 
+- **Three frame generators to pick from:** Off, ZeroFG, Lossless (LSFG) or EmuFlow, under Frame generation, on a game's page and live in the in-game panel. Each keeps its own options: target and frames per game frame for all three, motion estimation for Lossless, Less ghosting for EmuFlow. If your engine was EmuFlow, it stays EmuFlow.
+- **No generated frames while the picture is still, for every generator** (it was EmuFlow and Lossless only), and frame generation's GPU time in the game's log for each.
+- **Two cooling options from [Kenny-PR](https://github.com/Kenny-PR)'s Emu-Native Cold phone mode,** in Settings › Advanced › Performance, off by default and not yet measured on the Duo: *Encoder sleeps at once* (the command encoder stops spinning when it runs out of work) and *ADPF power efficiency* (Android is asked to favour power over speed for the game's threads).
+
 ## 1.2.0
 
 - **EmuFlow ghosts less,** by [Kenny-PR](https://github.com/Kenny-PR), from [Emu-Native 0.0.9](https://github.com/Kenny-PR/Emu-Native/releases/tag/0.0.9): where the motion match is weak, the generated frame fades to a plain blend instead of warping along a wrong path. The motion search also stops early on still areas and near-perfect matches.
